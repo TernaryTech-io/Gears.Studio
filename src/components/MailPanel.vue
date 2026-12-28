@@ -1,13 +1,18 @@
 <script setup lang="ts">
-// Mail: the mail server of the environment selected in the top bar, which its workflows' Email
+// Mail: the mail server of the environment selected, which its workflows' Email
 // nodes send through. Each environment has its own (Development can send to a mail catcher), kept
 // by Gears rather than in git, so promotion doesn't bring it. The password is a secret in the
-// environment's Vault, picked here by name. Builders and up set it up and send a test email to
-// themselves.
+// environment's Vault, picked here by name. Builders and up set it up, save it
+// from the footer bar, and send a test email to themselves. Changes not saved are kept in this
+// browser, for each environment.
 import { computed, ref, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription, AlertTitle, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, FormField, Icon, Input, SelectMenu, Spinner, Switch, useToast } from '@ternarytech-io/gears-ui'
 import { api, errorText, formatDate, type MailSecurity, type MailServerInfo, type MailServerSettings } from '../api'
+import { draftKey, useEditorDraft } from '../editorDraft'
 import { environmentName, session } from '../session'
+import DraftNotice from './DraftNotice.vue'
+import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 
 const props = defineProps<{ projectId: string; canEdit: boolean }>()
 const toast = useToast()
@@ -22,30 +27,66 @@ const testing = ref(false)
 const blank = (): MailServerSettings => ({ host: '', port: 587, security: 'Auto', user: null, passwordSecret: null, fromAddress: '', fromName: null })
 const form = ref<MailServerSettings>(blank())
 const signIn = ref(true)
+/** The environment the form holds: the one selected, once its server is read. */
+const read = ref<string | null>(null)
 
 async function load() {
+  const slug = session.environment
   loading.value = true
   error.value = ''
+  info.value = null
+  read.value = null
   try {
     const [server, vault] = await Promise.all([
-      api.mailServer(props.projectId, session.environment),
-      api.vault(props.projectId, session.environment).catch(() => null)
+      api.mailServer(props.projectId, slug),
+      api.vault(props.projectId, slug).catch(() => null)
     ])
+    // Another environment was selected meanwhile: its own load fills the form.
+    if (slug !== session.environment) return
     info.value = server
+    read.value = slug
     secrets.value = vault?.secrets.map(s => s.name) ?? []
-    form.value = server.settings ? { ...server.settings } : blank()
-    signIn.value = server.settings ? !!server.settings.user : true
+    hold(saved.value)
+    draft.check()
   } catch (e) {
-    error.value = errorText(e, 'The mail server couldn\'t be read.')
+    if (slug === session.environment) error.value = errorText(e, 'The mail server couldn\'t be read.')
   } finally {
-    loading.value = false
+    if (slug === session.environment) loading.value = false
   }
 }
-watch(() => session.environment, load, { immediate: true })
 
 const environment = computed(() => environmentName(session.environment))
 const configured = computed(() => !!info.value?.settings)
-const dirty = computed(() => JSON.stringify(normalized()) !== JSON.stringify(info.value?.settings ?? null))
+// What's saved, as the form holds it: a blank one, signing in, when there's no server yet.
+interface Held { settings: MailServerSettings; signIn: boolean }
+const saved = computed<Held>(() => {
+  const settings = info.value?.settings
+  return { settings: settings ? { ...settings } : blank(), signIn: settings ? !!settings.user : true }
+})
+const held = (): Held => ({ settings: form.value, signIn: signIn.value })
+function hold(value: Held) {
+  form.value = { ...value.settings }
+  signIn.value = value.signIn
+}
+const dirty = computed(() => !!info.value && JSON.stringify(normalized(held())) !== JSON.stringify(normalized(saved.value)))
+const draft = useEditorDraft<Held>(() => props.canEdit && read.value ? draftKey(props.projectId, 'mail', read.value) : null,
+  held, () => info.value && JSON.stringify(saved.value), () => dirty.value, hold)
+// Another environment's server: what was changed in the last one is kept first.
+watch(() => session.environment, () => { draft.flush(); void load() })
+void load()
+
+function discard() {
+  draft.clear()
+  hold(saved.value)
+  error.value = ''
+}
+/** Why it can't be saved yet, if it can't. */
+const blocked = computed(() => {
+  const s = normalized(held())
+  if (!s.host) return 'The server needs a host name'
+  if (!Number.isInteger(s.port) || s.port < 1 || s.port > 65535) return 'The port is 1 to 65535'
+  return s.fromAddress ? '' : 'Emails need a from address'
+})
 
 const securityItems: { label: string; value: MailSecurity; description: string }[] = [
   { label: 'Automatic', value: 'Auto', description: 'TLS on port 465; otherwise STARTTLS when the server offers it' },
@@ -61,26 +102,30 @@ const secretItems = computed(() => {
   return [{ label: 'None', value: '' }, ...items]
 })
 
-function normalized(): MailServerSettings {
-  const f = form.value
+function normalized({ settings: f, signIn }: Held): MailServerSettings {
   return {
     host: f.host.trim(),
     port: Number(f.port) || 0,
     security: f.security,
-    user: signIn.value && f.user?.trim() ? f.user.trim() : null,
-    passwordSecret: signIn.value && f.user?.trim() && f.passwordSecret ? f.passwordSecret : null,
+    user: signIn && f.user?.trim() ? f.user.trim() : null,
+    passwordSecret: signIn && f.user?.trim() && f.passwordSecret ? f.passwordSecret : null,
     fromAddress: f.fromAddress.trim(),
     fromName: f.fromName?.trim() || null
   }
 }
 
 async function save() {
+  const slug = session.environment
   saving.value = true
   error.value = ''
   try {
-    info.value = await api.saveMailServer(props.projectId, session.environment, normalized())
-    form.value = { ...info.value.settings! }
-    toast.add({ title: 'The mail server is saved.', description: `${environment.value}'s Email nodes send through it.`, color: 'success', icon: 'check' })
+    const result = await api.saveMailServer(props.projectId, slug, normalized(held()))
+    toast.add({ title: 'The mail server is saved.', description: `${environmentName(slug)}'s Email nodes send through it.`, color: 'success', icon: 'check' })
+    // Another environment was selected meanwhile: the form holds its server now.
+    if (slug !== session.environment) return
+    info.value = result
+    hold(saved.value)
+    draft.clear()
   } catch (e) {
     error.value = errorText(e, 'The mail server couldn\'t be saved.')
   } finally {
@@ -107,6 +152,7 @@ async function remove() {
   error.value = ''
   try {
     await api.deleteMailServer(props.projectId, session.environment)
+    draft.clear()
     await load()
   } catch (e) {
     error.value = errorText(e, 'The mail server couldn\'t be removed.')
@@ -117,11 +163,17 @@ async function remove() {
 </script>
 
 <template>
+  <SectionActions v-if="canEdit" :status="!info ? undefined : dirty ? blocked || 'Unsaved changes' : configured ? 'Saved' : 'No mail server yet'">
+    <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving" :save-disabled="!!blocked || loading" @save="save" @discard="discard" />
+  </SectionActions>
+
   <div class="flex flex-col gap-4">
     <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
     <Alert variant="warning" v-if="info?.problem"><Icon name="alert-triangle" /><AlertTitle>{{ info.problem }}</AlertTitle><AlertDescription>Set its value in the Vault (Environment › Vault) for this environment.</AlertDescription></Alert>
 
-    <Card><CardHeader><CardTitle>Mail server</CardTitle><CardDescription>{{ !info ? undefined : configured ? `${environment}'s Email nodes send through it.` : `${environment} has no mail server yet, so its Email nodes fail. Set one up here.` }}</CardDescription></CardHeader><CardContent>
+    <DraftNotice :draft="draft" what="the mail server" @discard="discard" />
+
+    <Card data-testid="mail-server"><CardHeader><CardTitle>Mail server</CardTitle><CardDescription>{{ !info ? undefined : configured ? `${environment}'s Email nodes send through it.` : `${environment} has no mail server yet, so its Email nodes fail. Set one up here.` }}</CardDescription></CardHeader><CardContent>
       <p v-if="!info" class="text-sm text-muted-foreground">{{ loading ? 'Loading…' : '' }}</p>
       <div v-else class="grid grid-cols-12 gap-4">
         <div class="col-span-12 md:col-span-8">
@@ -171,9 +223,8 @@ async function remove() {
       </div>
       
     </CardContent><CardFooter class="border-t" v-if="canEdit">
-        <div class="flex flex-wrap gap-2">
-          <Button :disabled="!dirty || !form.host.trim() || !form.fromAddress.trim()" @click="save"><Spinner v-if="saving" /><Icon v-else name="check" />Save</Button>
-          <Button variant="outline" :disabled="!configured || dirty"
+        <div class="flex w-full flex-wrap gap-2">
+          <Button variant="outline" :disabled="!configured || dirty || testing"
             :title="dirty ? 'Save first' : 'Sends a test email to you'" @click="test"><Spinner v-if="testing" /><Icon v-else name="send" />Send a test email</Button>
           <Button v-if="configured" variant="ghost" class="ms-auto text-destructive" :disabled="saving" @click="remove"><Icon name="trash" />Remove</Button>
         </div>

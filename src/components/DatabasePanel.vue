@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// An environment's database, on the Environments page's Database tab and the Environment section's
-// Database page, for the environment selected in the project menu: its
+// An environment's database, on the Environments page's Database tab, for the environment selected: its
 // connection (Owners edit it), its result limit (the most rows a page's table reads at once, without
 // pages or for a download; Owners set it), and recreating it: dropping it, when it exists, and
 // creating it again, empty, with the schema of the environment's commit. More database controls will

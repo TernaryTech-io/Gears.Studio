@@ -53,7 +53,7 @@ const add = () => run(async () => {
   <Card class="gap-0 pb-0"><CardHeader class="border-b"><CardTitle>Groups with a role</CardTitle><CardDescription>Everyone in a Gears group here is on the project with its role, or a higher one they have. Admins say who's in a group.</CardDescription></CardHeader>
     <Alert variant="destructive" v-if="error" class="m-4"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
     <p v-if="!roles.length" class="text-muted-foreground text-sm p-4">No group has a role on this project.</p>
-    <div v-for="role in roles" :key="role.groupId" class="flex items-center gap-2 p-4 border-b">
+    <div class="divide-y"><div v-for="role in roles" :key="role.groupId" class="flex flex-wrap items-center gap-2 p-4">
       <Icon name="users-group" class="text-muted-foreground size-4" />
       <div class="grow">
         <div class="font-medium">{{ role.name }}</div>
@@ -63,10 +63,10 @@ const add = () => run(async () => {
         @update:model-value="v => v && setRole(role, v as ProjectRole)" size="sm" />
       <Badge variant="secondary" v-else>{{ role.role }}</Badge>
       <Button v-if="isOwner" variant="ghost" size="sm" type="button" @click="remove(role)" class="text-destructive"><Icon name="users-minus" />Remove</Button>
-    </div>
-    
-  <CardFooter class="border-t pb-6" v-if="isOwner">
-      <form class="flex flex-wrap items-center gap-2" @submit.prevent="add">
+    </div></div>
+
+    <CardFooter class="border-t pb-6" v-if="isOwner">
+      <form class="flex w-full flex-wrap items-center gap-2" @submit.prevent="add">
         <div class="flex-1" style="min-width: 16rem">
           <SelectMenu searchable v-model="adding.groupId" :items="candidates" placeholder="Give a group a role…" search-placeholder="Search groups…" aria-label="Group" />
         </div>

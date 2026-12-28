@@ -130,14 +130,14 @@ export const sectionGroups: SectionGroup[] = [
   {
     id: 'environment', label: 'Environment', icon: 'stack-2',
     sections: [
-      { id: 'members', label: 'Members', icon: 'users', description: 'Who works in this environment, and what their role lets them do.' },
+      { id: 'members', label: 'Members', icon: 'users', centered: true, description: 'Who works in this environment, and what their role lets them do.' },
       {
-        id: 'vault', label: 'Vault', icon: 'lock',
-        description: 'Secrets and credentials for the environment selected in the top bar, stored encrypted in its database. Code in the app reads them by name.'
+        id: 'vault', label: 'Vault', icon: 'lock', centered: true,
+        description: 'Secrets and credentials for the selected environment, stored encrypted in its database. Code in the app reads them by name.'
       },
       {
-        id: 'mail', label: 'Mail', icon: 'mail',
-        description: "The mail server of the environment selected in the top bar, which its workflows' Email nodes send through. The password is a secret in its Vault."
+        id: 'mail', label: 'Mail', icon: 'mail', centered: true, editor: true,
+        description: "The mail server of the selected environment, which its workflows' Email nodes send through. The password is a secret in its Vault."
       },
       {
         id: 'repository', label: 'Repository', icon: 'git-branch',
@@ -168,8 +168,9 @@ export const overviewSection: ProjectSection = {
 export const projectSections: ProjectSection[] = [overviewSection, ...sectionGroups.flatMap(g => g.sections)]
 
 // Earlier section ids, kept so old links still open. Event Triggers went when the workflows' Record
-// changed trigger covered it (Trigger-Models-Plan step 1); Connectors became a tab of Settings.
-const renamed: Record<string, { id: string; tab?: string }> = { triggers: { id: 'workflows' }, connectors: { id: 'settings', tab: 'connectors' } }
+// changed trigger covered it (Trigger-Models-Plan step 1); Connectors became a tab of Settings, and
+// Database one of Environments.
+const renamed: Record<string, { id: string; tab?: string }> = { triggers: { id: 'workflows' }, connectors: { id: 'settings', tab: 'connectors' }, database: { id: 'environments', tab: 'database' } }
 
 /** The tab an earlier section became, when it's now part of another. */
 export const renamedTab = (id: string) => renamed[id]?.tab
