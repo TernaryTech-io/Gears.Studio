@@ -41,7 +41,8 @@ async function serve(page: Page, role = 'Owner', name = 'Field Desk') {
     if (/\/(workflows|pipelines)$/.test(path) && !path.includes('automation-groups'))
       return json(route, { commit: 'abc', pipelines: [{ name: 'Remind', description: null, nodes: 1, connections: 0, workers: ['default'] }], unreadable: [] })
     if (/\/(workflows|pipelines)\/Remind$/.test(path)) return json(route, { commit: 'abc', pipeline: automation, issues: [] })
-    if (path === '/api/projects/p1/file-categories') return json(route, { commit: 'abc', categories: [], reserved: [], fileTypes: [] })
+    if (path === '/api/projects/p1/file-categories') return json(route, { commit: 'abc', categories: [], reserved: [], unplaced: [] })
+    if (path === '/api/projects/p1/environments/development/storages') return json(route, { commit: 'abc', storages: [], kinds: [] })
     if (path === '/api/projects/p1/api-builder') return json(route, { commit: 'abc', documentation: false, endpoints: [] })
     if (path === '/api/projects/p1/nodes') return json(route, { commit: 'abc', described: true, since: null, builtAt: null, nodeTypes: [], pipelines: [], unreadable: [] })
     if (path.includes('/automation-groups/')) return json(route, { groups: [] })
@@ -63,7 +64,7 @@ async function serve(page: Page, role = 'Owner', name = 'Field Desk') {
 }
 
 // Every section that saves, by menu.
-const saving = { 'Schema Builder': ['model', 'datasets', 'converters'], 'File Storage and Api Builder': ['file-categories', 'api-endpoints'], 'App Builder': ['theme', 'navigation', 'pages', 'modules'], Automation: ['pipelines', 'workflows'] }
+const saving = { 'Schema Builder': ['model', 'datasets', 'converters'], 'File Storage and Api Builder': ['file-categories', 'storages', 'api-endpoints'], 'App Builder': ['theme', 'navigation', 'pages', 'modules'], Automation: ['pipelines', 'workflows'] }
 const footer = (page: Page) => page.locator('[data-slot=page-footer]')
 // The Studio's own: the Theme Designer's preview has one too.
 const bar = (page: Page) => page.locator('[data-slot=sidebar-inset] > header').first()
@@ -112,7 +113,7 @@ for (const [width, height] of [[1440, 900], [900, 900], [390, 844], [360, 640]] 
 
 // The pages with nothing of their own to save.
 const others = {
-  'the first': ['', 'data', 'sources', 'sources?new=1', 'code', 'storage', 'storages', 'files', 'app-docs', 'api-keys', 'api-docs', 'webhooks'],
+  'the first': ['', 'data', 'sources', 'sources?new=1', 'code', 'storage', 'files', 'app-docs', 'api-keys', 'api-docs', 'webhooks'],
   'the rest': ['schedules', 'runs', 'environments', 'database', 'history', 'members', 'vault', 'mail', 'repository', 'settings', 'connectors']
 }
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const [which, sections] of Object.entries(others)) {

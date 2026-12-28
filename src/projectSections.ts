@@ -47,15 +47,15 @@ export const sectionGroups: SectionGroup[] = [
     id: 'files', label: 'File Storage', icon: 'folders',
     sections: [
       {
-        id: 'storage', label: 'Storage Dashboard', icon: 'chart-pie',
+        id: 'storage', label: 'Storage Dashboard', icon: 'chart-pie', centered: true,
         description: 'Summary of the storage usage for the project.'
       },
       {
-        id: 'file-categories', label: 'File Categories', icon: 'category', centered: true, editor: true,
-        description: "Every file type is in one category, and access to files is given by category. Make the categories here; each file type model chooses its own in the Models. Saved with the project's files, so they're promoted like them."
+        id: 'file-categories', label: 'File Categories', icon: 'category', workspace: true, editor: true,
+        description: "Every file type is in one category, and access to files is given by category. Make the categories here, say who can use each one's files, and choose which file types it holds. Saved with the project's files, so they're promoted like them."
       },
       {
-        id: 'storages', label: 'Storages', icon: 'server-2',
+        id: 'storages', label: 'Storages', icon: 'server-2', workspace: true, editor: true,
         description: 'The drives the project uses: App files, and folders, shares and buckets. Added in Development; each environment sets where they are.'
       },      
       {

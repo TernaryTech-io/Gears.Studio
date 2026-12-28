@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Database Storage: how much the Project Database file store of the environment selected in the top
-// bar holds. The files shown and their size, the external data sources' share, the orphaned and
-// deleted files (both still take space until they're purged), the size by file type and by the
-// month files were uploaded, and the largest files. Read by the Gears server straight from the
+// bar holds. The files shown and their size, the orphaned and deleted files (both still take space
+// until they're purged), the size by file type and by the month files were uploaded, and the largest
+// files. Its columns follow the centered page's width (its @container), not the window's. Read by the Gears server straight from the
 // file store; before the environment's database exists it says so.
 import { computed, ref, watch } from 'vue'
 import type { TableColumn } from '@ternarytech-io/gears-ui'
@@ -62,21 +62,18 @@ const largestColumns: TableColumn<StoredFile>[] = [
     </CardContent></Card>
 
     <template v-else-if="totals">
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div class="grid grid-cols-1 gap-4 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-4">
         <div>
-          <StatCard label="Files" :value="totals.files.toLocaleString()" :detail="fileSize(totals.bytes)" icon="files" />
+          <StatCard class="h-full" label="Files" :value="totals.files.toLocaleString()" :detail="fileSize(totals.bytes)" icon="files" />
         </div>
         <div>
-          <StatCard label="Total size" :value="fileSize(totals.bytes + totals.deletedBytes)" detail="Including deleted files" icon="database" />
+          <StatCard class="h-full" label="Total size" :value="fileSize(totals.bytes + totals.deletedBytes)" detail="Including deleted files" icon="database" />
         </div>
         <div>
-          <StatCard label="Data source files" :value="totals.dataSourceFiles.toLocaleString()" :detail="fileSize(totals.dataSourceBytes)" icon="plug-connected" />
+          <StatCard class="h-full" label="Orphaned" :value="totals.orphanedFiles.toLocaleString()" :detail="`${fileSize(totals.orphanedBytes)}, not attached`" icon="link-off" />
         </div>
         <div>
-          <StatCard label="Orphaned" :value="totals.orphanedFiles.toLocaleString()" :detail="`${fileSize(totals.orphanedBytes)}, no longer attached`" icon="link-off" />
-        </div>
-        <div>
-          <StatCard label="Deleted" :value="totals.deletedFiles.toLocaleString()" :detail="`${fileSize(totals.deletedBytes)}, kept until purged`" icon="trash" />
+          <StatCard class="h-full" label="Deleted" :value="totals.deletedFiles.toLocaleString()" :detail="`${fileSize(totals.deletedBytes)}, until purged`" icon="trash" />
         </div>
       </div>
 
@@ -86,14 +83,14 @@ const largestColumns: TableColumn<StoredFile>[] = [
       </EmptyState>
 
       <div v-else class="grid grid-cols-12 gap-4">
-        <div class="col-span-12 lg:col-span-6">
+        <div class="col-span-12 @min-[48rem]:col-span-6">
           <Card class="h-full"><CardHeader><CardTitle>Size by file type</CardTitle><CardDescription>Files shown, not deleted ones</CardDescription></CardHeader><CardContent>
             <Chart v-if="byType.length" type="bar" :series="typeSeries" :categories="typeCategories" :height="typeHeight"
               :format="fileSize" :legend="false" label="Size by file type" />
             <p v-else class="text-muted-foreground text-sm">No files shown.</p>
           </CardContent></Card>
         </div>
-        <div class="col-span-12 lg:col-span-6">
+        <div class="col-span-12 @min-[48rem]:col-span-6">
           <Card class="h-full"><CardHeader><CardTitle>Uploaded by month</CardTitle><CardDescription>The size of the files uploaded each month, of those still kept</CardDescription></CardHeader><CardContent>
             <Chart v-if="monthCategories.length" type="column" :series="monthSeries" :categories="monthCategories" :height="typeHeight"
               :format="fileSize" :legend="false" label="Uploaded by month" />

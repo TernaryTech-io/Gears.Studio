@@ -5,7 +5,7 @@
 // cleared only once the save succeeds: one that fails loses nothing.
 import { reactive } from 'vue'
 import { api, ApiError, errorText, type BuildRun, type ModelChange, type ModelDocument, type ModelIssue } from './api'
-import { clearDraft } from './modelDraft'
+import { clearDraft, keepDraft, normalize } from './modelDraft'
 import { projectSaved } from './projectBuild'
 
 interface ModelSave {
@@ -91,4 +91,37 @@ export function useModelSave(projectId: string) {
   }
 
   return { state, review, save, finished, closeLog }
+}
+
+/** Why a save made by saveModelChange stopped, in words to show. */
+export class ModelSaveError extends Error {}
+
+/**
+ * Saves one change to the model as it's saved, for a page whose own Save includes it (a file type's
+ * category), without the review: not built, like every save. The draft of other changes is kept.
+ */
+export async function saveModelChange(projectId: string, change: (document: ModelDocument) => void, message: string) {
+  const { state } = useModelSave(projectId)
+  if (state.running || state.busy) throw new ModelSaveError('The model is being saved: try again once it\'s done.')
+  await keepDraft(projectId, change, async () => {
+    const document = normalize((await api.model(projectId)).document)
+    change(document)
+    const { run } = await api.saveModel(projectId, document, false, message, false)
+    if (!run) return
+    let last = run
+    let missed = 0
+    while (last.status === 'Queued' || last.status === 'Running') {
+      await new Promise(resolve => setTimeout(resolve, 700))
+      try {
+        last = await api.build(projectId, run.id)
+        missed = 0
+      } catch {
+        // Keeps on through brief errors.
+        if (++missed >= 10) throw new ModelSaveError('The server stopped answering while the model was being saved. Reload the page to see whether it was.')
+      }
+    }
+    if (last.status === 'Failed') throw new ModelSaveError('The model couldn\'t be saved: its log is in Environment › History.')
+  })
+  state.saved++
+  await projectSaved(projectId)
 }

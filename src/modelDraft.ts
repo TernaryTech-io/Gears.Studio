@@ -71,3 +71,33 @@ export async function changeDraft(projectId: string, change: (document: ModelDoc
   change(current)
   writeDraft(projectId, saved.baseCommit, current)
 }
+
+/** A document's content, however its keys are ordered and whether what's empty is said; its commit aside. */
+function content(document: ModelDocument): string {
+  const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => [k, sorted(v)]))
+      : value
+  return JSON.stringify(sorted({ ...document, baseCommit: null }))
+}
+
+/**
+ * Runs a save that isn't the draft's but commits to the project (a File Category's rename, say),
+ * and keeps the draft: a draft is made on a commit, so any other commit would leave it out of date.
+ * `change` is what the save does to the model, made to the draft too. If anything else changed the
+ * model meanwhile, the draft is left as it was, for Models to offer.
+ */
+export async function keepDraft<T>(projectId: string, change: (document: ModelDocument) => void, save: () => Promise<T>): Promise<T> {
+  const made = readDraft(projectId)
+  const before = made ? normalize((await api.model(projectId)).document) : null
+  const result = await save()
+  if (!made || !before || made.baseCommit !== before.baseCommit) return result
+  const after = normalize((await api.model(projectId)).document)
+  change(before)
+  const draft = readDraft(projectId)
+  if (draft && draft.baseCommit === made.baseCommit && content(before) === content(after)) {
+    change(draft.document)
+    writeDraft(projectId, after.baseCommit, { ...draft.document, baseCommit: after.baseCommit })
+  }
+  return result
+}

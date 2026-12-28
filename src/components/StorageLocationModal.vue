@@ -1,22 +1,21 @@
 <script setup lang="ts">
-// Where a storage is in the environment selected in the top bar: its kind's settings (a folder;
-// a bucket and a prefix), kept as one Vault secret (Storage.{name}), so Testing can point at a test
-// share and Production at the real one. A bucket and the like are picked from the outside system
-// with the storage's credential. Test opens it and lists its top; Create makes a managed one's
-// folder or bucket.
+// Where a storage is in the selected environment, in a dialog, for the import's page: its kind's
+// settings (StorageLocationForm), kept as one Vault secret (Storage.{name}). Test opens it and lists
+// its top; Create makes a managed one's folder or bucket. The Storages page has it as a tab.
 import { computed, ref, watch } from 'vue'
-import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, Input, SelectMenu, Spinner, Switch, useToast } from '@ternarytech-io/gears-ui'
-import { api, errorText, type CredentialTestResult, type NodeSettingField, type StorageView } from '../api'
-import OptionPicker from './pipelines/OptionPicker.vue'
+import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Icon, Spinner, useToast } from '@ternarytech-io/gears-ui'
+import { api, errorText, type CredentialTestResult, type StorageView } from '../api'
 import { environmentName, session } from '../session'
+import { locationMissing, type LocationValues } from '../storageForm'
 import SkeletonLines from './SkeletonLines.vue'
+import StorageLocationForm from './StorageLocationForm.vue'
 
 const props = defineProps<{ projectId: string; storage: StorageView | null }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 
-const values = ref<Record<string, unknown>>({})
+const values = ref<LocationValues>({})
 const set = ref(false)
 const loading = ref(false)
 const saving = ref(false)
@@ -26,10 +25,8 @@ const result = ref<CredentialTestResult | null>(null)
 
 const name = computed(() => props.storage?.storage.name ?? '')
 const kind = computed(() => props.storage?.kind ?? null)
-const fields = computed(() => kind.value?.settings ?? [])
 const canCreate = computed(() => !!props.storage?.storage.managed && !!kind.value?.creatable)
-// What an options source reads: the storage's credential, and the location so far.
-const pickSettings = computed(() => ({ ...values.value, credential: props.storage?.storage.credential ?? null }))
+const missing = computed(() => props.storage ? locationMissing(props.storage, values.value) : [])
 
 watch(open, async value => {
   if (!value || !props.storage) return
@@ -46,26 +43,6 @@ watch(open, async value => {
     loading.value = false
   }
 }, { immediate: true })
-
-/**
- * Whether a setting shows: always, or while the setting it depends on shows and has one of its
- * values (any set value when it names none). A OneDrive's form has no Site; a SharePoint one no User.
- */
-function shows(f: NodeSettingField, depth = 0): boolean {
-  if (!f.when) return true
-  const other = fields.value.find(x => x.name.toLowerCase() === f.when!.setting.toLowerCase())
-  if (other && depth < 5 && !shows(other, depth + 1)) return false
-  const value = String(values.value[other?.name ?? f.when.setting] ?? other?.default ?? '')
-  return f.when.values.length ? f.when.values.some(v => v.toLowerCase() === value.toLowerCase()) : !!value && value.toLowerCase() !== 'none'
-}
-const shown = computed(() => fields.value.filter(f => shows(f)))
-const missing = computed(() => shown.value
-  .filter(f => f.required && (values.value[f.name] === undefined || values.value[f.name] === null || String(values.value[f.name]).trim() === ''))
-  .map(f => f.label))
-// Choices come camelCase (oneDrive, sharePoint): shown with a capital, as their names are written.
-function choiceItems(options: string[] | null | undefined) {
-  return (options ?? []).map(o => ({ label: o.charAt(0).toUpperCase() + o.slice(1), value: o }))
-}
 
 async function save(quiet = false) {
   saving.value = true
@@ -110,27 +87,9 @@ async function run(what: 'test' | 'create') {
     <div class="flex flex-col gap-4">
       <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
       <SkeletonLines v-if="loading" :lines="3" />
-      <Alert variant="warning" v-else-if="!kind"><Icon name="alert-triangle" /><AlertTitle>{{ `${environmentName(session.environment)} doesn't know ${storage?.storage.kind} storages.` }}</AlertTitle><AlertDescription>Is its connector added and built? Its location's form comes from it.</AlertDescription></Alert>
-      <template v-else>
-        <p class="text-sm text-muted-foreground">
-          {{ kind.name }}. Kept in {{ environmentName(session.environment) }}'s vault as <code>Storage.{{ name }}</code>; each environment has its own.
-          <template v-if="storage?.storage.credential"> It signs in with <code>{{ storage.storage.credential }}</code>.</template>
-        </p>
-        <template v-for="f in shown" :key="f.name">
-          <label v-if="f.type === 'boolean'" class="flex items-start gap-2"><Switch class="mt-0.5" :model-value="!!values[f.name]"
-            @update:model-value="v => values[f.name] = v" /><span>{{ f.label }}<span class="block text-sm text-muted-foreground">{{ f.description ?? undefined }}</span></span></label>
-          <FormField v-else :label="f.label" :required="f.required" :description="f.description ?? undefined" v-slot="{ attrs }">
-            <OptionPicker v-if="f.picks === 'option' && f.source" :project-id="projectId" :environment="session.environment" :source="f.source"
-              :settings="pickSettings" :label="f.label" :model-value="(values[f.name] as string | undefined) ?? ''"
-              @update:model-value="v => values[f.name] = v" />
-            <SelectMenu v-else-if="f.type === 'choice'" :model-value="(values[f.name] as string | undefined) ?? ''" :items="choiceItems(f.options)" :aria-label="f.label"
-              @update:model-value="v => values[f.name] = v" />
-            <Input v-bind="attrs" v-else-if="f.type === 'number'" type="number" :model-value="String(values[f.name] ?? '')"
-              @update:model-value="v => values[f.name] = v === '' ? undefined : Number(v)" />
-            <Input v-bind="attrs" v-else :model-value="(values[f.name] as string | undefined) ?? ''" :aria-label="f.label" @update:model-value="v => values[f.name] = v" />
-          </FormField>
-        </template>
-        <Alert v-if="result" :color="result.succeeded ? 'success' : 'warning'"><Icon :name="result.succeeded ? 'circle-check' : 'alert-triangle'" /><AlertTitle>{{ result.succeeded ? 'It worked.' : 'It didn\'t work.' }}</AlertTitle><AlertDescription>{{ result.message }}</AlertDescription></Alert>
+      <template v-else-if="storage">
+        <StorageLocationForm v-model="values" :project-id="projectId" :environment="session.environment" :storage="storage" />
+        <Alert v-if="result" :variant="result.succeeded ? 'success' : 'warning'"><Icon :name="result.succeeded ? 'circle-check' : 'alert-triangle'" /><AlertTitle>{{ result.succeeded ? 'It worked.' : 'It didn\'t work.' }}</AlertTitle><AlertDescription>{{ result.message }}</AlertDescription></Alert>
       </template>
     </div>
   <DialogFooter>

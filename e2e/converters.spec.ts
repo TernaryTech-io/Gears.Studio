@@ -38,6 +38,8 @@ async function serve(page: Page, converters: unknown[] = [converter]) {
     if (path === '/api/projects/p1/converters' && method === 'PUT')
       return json(route, { error: 'invalid_converters', title: 'Some Converters have problems.', issues: [{ path: 'converters[0].datePattern', message: 'The pattern has too many f\'s.' }] }, 400)
     if (path === '/api/projects/p1/converters') return json(route, { commit: 'abc', converters, uses: [] })
+    if (path === '/api/projects/p1/environments/development/storages') return json(route, { commit: 'abc', storages: [{ storage: { name: 'Archive', kind: 'local', managed: true, readOnly: false }, kind: null, locationSet: true }], kinds: [] })
+    if (path === '/api/projects/p1/file-categories') return json(route, { commit: 'abc', categories: [{ name: 'HR', description: null, fileTypes: [] }], reserved: [], unplaced: [] })
     if (path === '/api/projects/p1/model') return json(route, {
       document: {
         interface: 'IProjectTracker', baseCommit: 'abc', dataSources: [],
@@ -102,10 +104,10 @@ test('A save with problems opens the tab of the first, which counts them', async
   await expect(page.getByText('The pattern has too many f\'s.')).toBeVisible()
 })
 
-test('Models, Datasets, Queries, Converters and Data Sources are laid out alike: the same panel, its New button first', async ({ page }) => {
+test('Models, Datasets, Queries, Converters, Data Sources, File Categories and Storages are laid out alike: the same panel, its New button first', async ({ page }) => {
   await serve(page)
   const looks: unknown[] = []
-  for (const [section, title, button] of [['model', 'Models', 'New model'], ['datasets', 'Datasets', 'New dataset'], ['data', 'Query builder', 'New query'], ['converters', 'Converters', 'New converter'], ['sources', 'Data Sources', 'New data source']] as const) {
+  for (const [section, title, button] of [['model', 'Models', 'New model'], ['datasets', 'Datasets', 'New dataset'], ['data', 'Query builder', 'New query'], ['converters', 'Converters', 'New converter'], ['file-categories', 'File Categories', 'New category'], ['storages', 'Storages', 'New storage'], ['sources', 'Data Sources', 'New data source']] as const) {
     await page.goto(`/projects/p1/${section}`)
     const panel = page.getByRole('complementary', { name: title, exact: true })
     const add = panel.getByRole('button', { name: button, exact: true })
