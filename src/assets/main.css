@@ -1,0 +1,23 @@
+/* The Studio's styles: Gears UI's (Tailwind CSS v4, shadcn-vue's tokens and the Gears theme). Tailwind
+   finds the Studio's own classes in its sources by itself. */
+@import "@ternarytech-io/gears-ui/styles.css";
+/* The fonts an app's theme can choose, for the runtime and the Page Builder. A browser downloads one
+   only when a page uses it. */
+@import "@ternarytech-io/gears-ui/fonts.css";
+
+/* The Studio's own text and headings in Inter, Mira's font, unless you choose another (Account ›
+   Preferences, which App.vue sets on <html>): it stays readable at the compact
+   density's 12px, where Figtree doesn't. An app's ThemeScope sets its own --gears-font. */
+:root { --gears-font: 'Inter Variable', sans-serif; }
+
+/* Text at the density's base size (14px in the Studio's compact density), as Tabler's body text was. */
+body { @apply text-base; }
+
+/* A link inside text (Tailwind's reset draws links as text): the primary colour, lighter in dark mode
+   where the primary is too dark to read, as Gears UI's rich content draws them. */
+@utility link {
+  color: var(--primary);
+  text-underline-offset: 3px;
+  &:hover { text-decoration-line: underline; }
+  @variant dark { color: color-mix(in oklab, var(--primary) 60%, var(--foreground)); }
+}

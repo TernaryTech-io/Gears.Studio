@@ -1,0 +1,251 @@
+<script setup lang="ts">
+// Administration › Authentication: how people sign in (Settings: passwords, token lifetimes and the
+// identity providers, once the Sign-in page), the users, the server's groups (Authentication plan
+// AU12), and the log of sign-ins. ?tab= opens a tab other than Settings; the old /users and
+// /sign-in-settings addresses come here. It's StudioPage's centered layout with the default tabs,
+// as on Account.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { DropdownItem, TableColumn } from '@ternarytech-io/gears-ui'
+import { api, errorText, formatDate, type SignInEvent, type SignInOutcome, type User } from '../api'
+import ServerGroupsPanel from '../components/ServerGroupsPanel.vue'
+import SignInSettingsPanel from '../components/SignInSettingsPanel.vue'
+import StudioPage from '../components/StudioPage.vue'
+import { initials } from '../format'
+import { loadLicense, session } from '../session'
+import type { TabItem } from '../tabs'
+import { Alert, AlertAction, AlertTitle, Avatar, AvatarFallback, Badge, Button, Card, CardHeader, Checkbox, DataTable, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Dropdown, FormField, Icon, Input } from '@ternarytech-io/gears-ui'
+import TabBar from '../components/TabBar.vue'
+import { badgeVariant } from '../badge'
+
+const route = useRoute()
+const router = useRouter()
+const users = ref<User[]>([])
+const tabs: TabItem[] = [
+  { label: 'Settings', value: 'settings', icon: 'settings' },
+  { label: 'Users', value: 'users', icon: 'users' },
+  { label: 'Groups', value: 'groups', icon: 'users-group' },
+  { label: 'Log', value: 'log', icon: 'history' }
+]
+const asked = typeof route.query.tab === 'string' && tabs.some(t => t.value === route.query.tab) ? route.query.tab : null
+const tab = ref(asked ?? 'settings')
+// The address keeps the tab, so a reload or a shared link opens it.
+watch(tab, value => {
+  error.value = ''
+  notice.value = ''
+  router.replace({ query: { ...route.query, tab: value === 'settings' ? undefined : value } })
+})
+const signIns = ref<SignInEvent[]>([])
+const error = ref('')
+const notice = ref('')
+const creating = ref(false)
+const form = ref({ email: '', name: '', password: '', isAdmin: false })
+const formError = ref('')
+
+const seatLabel = { None: 'Viewer', Editor: 'Editor seat', Builder: 'Builder seat' } as const
+const seatColor = { None: 'neutral', Editor: 'success', Builder: 'info' } as const
+
+const columns: TableColumn<User>[] = [
+  { key: 'name', label: 'User' },
+  { key: 'seat', label: 'Seat' },
+  { key: 'signIn', label: 'Sign-in' },
+  { key: 'actions', label: '', align: 'end' }
+]
+const outcomeLabel: Record<SignInOutcome, string> = {
+  Success: 'Signed in', WrongPassword: 'Wrong password', UnknownEmail: 'Unknown email', Disabled: 'Disabled user',
+  NoPassword: 'No password', LockedOut: 'Locked out', SignedOut: 'Signed out', PasswordReset: 'Password reset',
+  SessionsEnded: 'Sessions ended', SsoFailed: 'Failed a check', NotLinked: 'Not linked', EmailTaken: 'Email taken', NoEmail: 'No email',
+  EmailNotVerified: 'Email not verified', DomainNotAllowed: 'Domain not allowed', NoRoom: 'No room in license', MfaRequired: 'Second factor missing',
+  PasswordNotAllowed: 'Password not allowed', AlreadyLinked: 'Already linked', Linked: 'Linked', Unlinked: 'Unlinked',
+  NoMapping: 'No mapped group', SignedOutByProvider: 'Signed out by provider', CliSignedIn: 'CLI signed in',
+  Provisioned: 'Provisioned', Deprovisioned: 'Deprovisioned', WrongCode: 'Wrong code', SecondFactorChanged: 'Second factor changed'
+}
+const quiet: SignInOutcome[] = ['SignedOut', 'PasswordReset', 'SessionsEnded', 'Linked', 'Unlinked', 'SignedOutByProvider', 'CliSignedIn', 'Provisioned', 'Deprovisioned', 'SecondFactorChanged']
+const outcomeColor = (outcome: SignInOutcome) =>
+  outcome === 'Success' ? 'success' : quiet.includes(outcome) ? 'neutral' : outcome === 'LockedOut' || outcome === 'SsoFailed' ? 'error' : 'warning'
+const signInColumns: TableColumn<SignInEvent>[] = [
+  { key: 'at', label: 'When' },
+  { key: 'email', label: 'Email' },
+  { key: 'outcome', label: 'What' },
+  { key: 'method', label: 'How' },
+  { key: 'ip', label: 'From' }
+]
+const counts = computed(() => ({
+  admins: users.value.filter(u => u.isAdmin).length,
+  disabled: users.value.filter(u => u.disabled).length
+}))
+
+async function load() {
+  try {
+    users.value = await api.users()
+    signIns.value = await api.signIns()
+  } catch (e) {
+    error.value = errorText(e, 'Users could not be loaded.')
+  }
+}
+onMounted(load)
+
+async function run(action: () => Promise<unknown>) {
+  error.value = ''
+  notice.value = ''
+  try {
+    await action()
+    await load()
+    await loadLicense()
+  } catch (e) {
+    error.value = errorText(e, 'That didn’t work.')
+  }
+}
+
+function open() {
+  form.value = { email: '', name: '', password: '', isAdmin: false }
+  formError.value = ''
+  creating.value = true
+}
+
+async function create() {
+  formError.value = ''
+  try {
+    await api.createUser(form.value)
+    creating.value = false
+    notice.value = `Created. ${form.value.email} must change the password at first sign-in.`
+    await load()
+    await loadLicense()
+  } catch (e) {
+    formError.value = errorText(e, 'The user could not be created.')
+  }
+}
+
+function actions(user: User): DropdownItem[][] {
+  return [[
+    { label: user.isAdmin ? 'Remove admin' : 'Make admin', icon: 'shield', onSelect: () => run(() => api.updateUser(user.id, { isAdmin: !user.isAdmin })) },
+    ...(user.isAdmin
+      ? [{
+          label: user.breakGlass ? 'Take break-glass off' : 'Make break-glass', icon: 'lifebuoy',
+          onSelect: () => run(() => api.updateUser(user.id, { breakGlass: !user.breakGlass }))
+        }]
+      : []),
+    {
+      label: 'Reset password', icon: 'key',
+      onSelect: () => run(async () => {
+        const { temporaryPassword } = await api.resetPassword(user.id)
+        notice.value = `Temporary password for ${user.email}: ${temporaryPassword}. Share it securely; they must change it at sign-in.`
+      })
+    },
+    ...(user.secondFactor
+      ? [{
+          label: 'Reset second factor', icon: 'device-mobile-off',
+          onSelect: () => run(async () => {
+            await api.resetSecondFactor(user.id)
+            notice.value = `${user.email} signs in with a password alone until they set up an authenticator again.`
+          })
+        }]
+      : [])
+  ], [
+    {
+      label: 'Sign out everywhere', icon: 'logout',
+      onSelect: () => run(async () => {
+        const { ended } = await api.endUserSessions(user.id)
+        notice.value = ended ? `Signed ${user.email} out of ${ended} session${ended === 1 ? '' : 's'}.` : `${user.email} wasn't signed in.`
+      })
+    },
+    {
+      label: user.disabled ? 'Enable' : 'Disable', icon: user.disabled ? 'user-check' : 'user-x',
+      color: user.disabled ? undefined : 'error',
+      onSelect: () => run(() => api.updateUser(user.id, { disabled: !user.disabled }))
+    }
+  ]]
+}
+</script>
+
+<template>
+  <StudioPage title="Authentication" centered
+    description="How people sign in to the Studio, who they are, the groups they're in, and when they signed in.">
+    <TabBar v-model="tab" :items="tabs" />
+
+    <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
+    <Alert variant="success" v-if="notice"><Icon name="circle-check" /><AlertTitle>{{ notice }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="notice = ''"><Icon name="x" /></Button></AlertAction></Alert>
+
+    <SignInSettingsPanel v-if="tab === 'settings'" />
+
+    <Card v-if="tab === 'users'" class="gap-0 pb-0"><CardHeader class="border-b">
+        <div class="flex w-full flex-wrap items-center gap-2">
+          <h3 class="font-heading text-base font-medium">All users</h3>
+          <Badge variant="secondary">{{ users.length }}</Badge>
+          <span class="text-sm text-muted-foreground">· {{ counts.admins }} admin{{ counts.admins === 1 ? '' : 's' }}<template v-if="counts.disabled"> · {{ counts.disabled }} disabled</template></span>
+          <Button size="sm" type="button" class="ms-auto" @click="open"><Icon name="user-plus" />New user</Button>
+          <p class="w-full text-sm text-muted-foreground">Seats are counted from project roles, given by hand or through groups. Admins always take a builder seat.</p>
+        </div>
+      </CardHeader>
+      <DataTable :rows="users" :columns="columns" flush>
+        <template #name-cell="{ row }">
+          <div :class="['flex items-center gap-4', { 'opacity-50': row.disabled }]">
+            <Avatar size="sm"><AvatarFallback>{{ initials(row.name) }}</AvatarFallback></Avatar>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1">
+                <span class="font-medium">{{ row.name }}</span>
+                <Badge variant="secondary" v-if="row.isAdmin"
+                  :title="row.adminSource ? `${row.adminSource}'s group mapping keeps this in step at each sign-in. Changing it here makes it yours.` : undefined">{{ row.adminSource ? `Admin from ${row.adminSource}` : 'Admin' }}</Badge>
+                <Badge variant="warning" v-if="row.breakGlass"
+                  title="Always signs in with a password, whatever else is set up. Gears keeps one enabled.">Break-glass</Badge>
+                <Badge variant="outline" v-if="row.secondFactor"
+                  title="Signs in with a password and a code from an authenticator app.">2FA</Badge>
+                <Badge variant="destructive" v-if="row.disabled"
+                  :title="row.disabledBy ? `${row.disabledBy} turned them off over SCIM, and can turn them on. Enabling them here makes it yours.` : undefined">{{ row.disabledBy ? `Turned off by ${row.disabledBy}` : 'Disabled' }}</Badge>
+              </div>
+              <div class="text-sm text-muted-foreground">{{ row.email }}</div>
+            </div>
+          </div>
+        </template>
+        <template #seat-cell="{ row }">
+          <Badge :variant="badgeVariant(seatColor[row.seat])">{{ seatLabel[row.seat] }}</Badge>
+        </template>
+        <template #signIn-cell="{ row }">
+          <div class="text-muted-foreground">{{ [row.hasPassword ? 'password' : null, ...row.externalLogins].filter(Boolean).join(', ') || 'none' }}</div>
+          <div class="text-sm text-muted-foreground">{{ row.lastSignIn ? `Last: ${formatDate(row.lastSignIn)}` : 'Never signed in' }}</div>
+        </template>
+        <template #actions-cell="{ row }">
+          <span v-if="row.id === session.user?.id" class="text-sm text-muted-foreground">You</span>
+          <Dropdown v-else :items="actions(row)" align="end">
+            <Button variant="ghost" size="icon" type="button" :aria-label="`Actions for ${row.name}`"><Icon name="dots-vertical" /></Button>
+          </Dropdown>
+        </template>
+      </DataTable>
+    </Card>
+
+    <ServerGroupsPanel v-if="tab === 'groups'" :users="users" @changed="load" />
+
+    <Card v-if="tab === 'log'" class="gap-0 pb-0"><CardHeader class="border-b">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-heading text-base font-medium">Sign-ins</h3>
+          <span class="text-sm text-muted-foreground">· the latest {{ signIns.length }}, kept 90 days</span>
+        </div>
+      </CardHeader>
+      <DataTable :rows="signIns" :columns="signInColumns" empty="No sign-ins yet." flush>
+        <template #at-cell="{ row }"><span class="whitespace-nowrap">{{ formatDate(row.at) }}</span></template>
+        <template #outcome-cell="{ row }">
+          <Badge :variant="badgeVariant(outcomeColor(row.outcome))">{{ outcomeLabel[row.outcome] ?? row.outcome }}</Badge>
+          <div v-if="row.detail" class="text-muted-foreground text-sm truncate" style="max-width: 24rem" :title="row.detail">{{ row.detail }}</div>
+        </template>
+        <template #method-cell="{ row }">{{ row.provider ? `${row.method} · ${row.provider}` : row.method }}</template>
+        <template #ip-cell="{ row }"><span class="text-muted-foreground" :title="row.userAgent ?? undefined">{{ row.ip ?? '—' }}</span></template>
+      </DataTable>
+    </Card>
+
+    <Dialog v-model:open="creating"><DialogContent class="sm:max-w-lg"><DialogHeader><DialogTitle>New user</DialogTitle><DialogDescription>They sign in with their email and a password.</DialogDescription></DialogHeader>
+      <form id="new-user" class="flex flex-col gap-4" @submit.prevent="create">
+        <Alert variant="destructive" v-if="formError"><Icon name="alert-circle" /><AlertTitle>{{ formError }}</AlertTitle></Alert>
+        <FormField label="Email" required v-slot="{ attrs }"><Input v-bind="attrs" v-model="form.email" type="email" required autofocus /></FormField>
+        <FormField label="Name" required v-slot="{ attrs }"><Input v-bind="attrs" v-model="form.name" required /></FormField>
+        <FormField label="Temporary password" required
+          description="At least 12 characters; they change it at first sign-in." v-slot="{ attrs }">
+          <Input v-bind="attrs" v-model="form.password" minlength="12" autocomplete="off" required />
+        </FormField>
+        <label class="flex items-start gap-2"><Checkbox class="mt-0.5" v-model="form.isAdmin" /><span>Instance admin<span class="block text-sm text-muted-foreground">Manages users and the license. Takes a builder seat.</span></span></label>
+      </form>
+    <DialogFooter>
+        <Button variant="ghost" type="button" @click="creating = false">Cancel</Button>
+        <Button type="submit" form="new-user">Create</Button>
+      </DialogFooter></DialogContent></Dialog>
+  </StudioPage>
+</template>

@@ -1,0 +1,281 @@
+<script setup lang="ts">
+// An environment's API documentation (/docs/{environment}/{stub}): what its Api Keys may do, from
+// the OpenAPI document Gears keeps (Api-Documentation-Plan.md). Anyone reads it once it's
+// published, signed in or not; members also read it before that, from the Studio's link, which
+// names the project (?project=). There's nothing to call the API with: it only describes it.
+// Each data source's models are listed on the left (a menu above on a phone); each model has its
+// schema and its endpoints, which open in place. Links to endpoints (#create-product) open them.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import type { PanelListItem } from '@ternarytech-io/gears-ui'
+import { api } from '../api'
+import DocText from '../components/docs/DocText.vue'
+import OperationCard from '../components/docs/OperationCard.vue'
+import SchemaTable from '../components/docs/SchemaTable.vue'
+import { readDocument, type DocGroup, type DocModel, type OpenApiDocument } from '../openApi'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, CodeView, ColorModeButton, CopyButton, Icon, InputGroup, InputGroupAddon, InputGroupInput, PanelList, SelectMenu } from '@ternarytech-io/gears-ui'
+import EmptyState from '../components/EmptyState.vue'
+import SkeletonLines from '../components/SkeletonLines.vue'
+
+const props = defineProps<{ environment: string; stub: string }>()
+const route = useRoute()
+
+const densities = ['compact', 'comfortable', 'spacious'] as const
+const density = densities.find(d => d === route.query.density) ?? 'comfortable'
+const projectId = typeof route.query.project === 'string' ? route.query.project : undefined
+
+const doc = ref<OpenApiDocument | null>(null)
+const published = ref(true)
+const builtAt = ref<Date | null>(null)
+const missing = ref(false)
+const loading = ref(true)
+// Where it downloads from: the public address, or the members' one when it isn't published.
+const downloads = ref({ json: '', yaml: '' })
+
+async function load() {
+  loading.value = true
+  missing.value = false
+  const base = `/docs/${encodeURIComponent(props.environment)}/${encodeURIComponent(props.stub)}/openapi`
+  try {
+    const response = await fetch(`${base}.json`, { headers: { Accept: 'application/json' } })
+    if (response.ok) {
+      doc.value = await response.json() as OpenApiDocument
+      published.value = true
+      const modified = response.headers.get('Last-Modified')
+      builtAt.value = modified ? new Date(modified) : null
+      downloads.value = { json: `${base}.json`, yaml: `${base}.yaml` }
+      return
+    }
+    // Not published (or not there): a member may still read it, signed in.
+    if (projectId) {
+      const docs = await api.apiDocs(projectId, props.environment).catch(() => null)
+      if (docs?.spec) {
+        doc.value = docs.spec as unknown as OpenApiDocument
+        published.value = docs.published
+        builtAt.value = docs.builtAt ? new Date(docs.builtAt) : null
+        const member = `/api/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(props.environment)}/api-docs/openapi`
+        downloads.value = { json: `${member}.json`, yaml: `${member}.yaml` }
+        return
+      }
+    }
+    missing.value = true
+  } catch {
+    missing.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+const groups = computed<DocGroup[]>(() => (doc.value ? readDocument(doc.value) : []))
+// The models whose properties the page shows, by name: bodies and responses link to them.
+const modelLinks = computed(() => Object.fromEntries(groups.value.flatMap(g => g.models.filter(m => m.schema).map(m => [m.name, m.anchor]))))
+const title = computed(() => doc.value?.info.title ?? 'API documentation')
+const server = computed(() => doc.value?.servers?.[0])
+// The API's address: the document's server, which Gears writes relative to wherever it's served.
+const address = computed(() => {
+  const url = server.value?.url ?? ''
+  return /^https?:\/\//.test(url) ? url : `${window.location.origin}${url}`
+})
+const scheme = computed(() => Object.values(doc.value?.components?.securitySchemes ?? {})[0])
+const problem = computed(() => doc.value?.components?.schemas?.Problem)
+const built = computed(() => builtAt.value && !Number.isNaN(builtAt.value.getTime())
+  ? builtAt.value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  : null)
+watch(title, value => { document.title = `${value} · Documentation` }, { immediate: true })
+
+// ---- Search ----
+const search = ref('')
+/** Each group's models that match the search, with only their matching endpoints (all of them when the model's name matches). */
+const shown = computed<DocGroup[]>(() => {
+  const text = search.value.trim().toLowerCase()
+  if (!text) return groups.value
+  return groups.value.map(g => ({
+    name: g.name,
+    models: g.models.flatMap<DocModel>(m => {
+      if (m.name.toLowerCase().includes(text)) return [m]
+      const operations = m.operations.filter(o => `${o.method} ${o.path} ${o.summary}`.toLowerCase().includes(text))
+      return operations.length ? [{ ...m, operations }] : []
+    })
+  })).filter(g => g.models.length)
+})
+const modelCount = computed(() => shown.value.reduce((n, g) => n + g.models.length, 0))
+
+// ---- Where the reader is ----
+const active = ref('')
+const navItems = (group: DocGroup): PanelListItem[] => group.models.map(m => ({ value: m.anchor, label: m.name, trailing: String(m.operations.length) }))
+const jumpItems = computed(() => shown.value.flatMap(g => g.models.map(m => ({ value: m.anchor, label: m.name, description: g.name }))))
+const opened = ref(new Set<string>())
+
+function setOpen(anchor: string, value: boolean) {
+  const next = new Set(opened.value)
+  if (value) next.add(anchor)
+  else next.delete(anchor)
+  opened.value = next
+}
+
+function go(anchor: string) {
+  active.value = anchor
+  history.replaceState(history.state, '', `#${anchor}`)
+  document.getElementById(anchor)?.scrollIntoView({ block: 'start' })
+}
+
+/** Opens the endpoint the address links to, and shows it. */
+async function followHash() {
+  const anchor = decodeURIComponent(window.location.hash.slice(1))
+  if (!anchor) return
+  if (groups.value.some(g => g.models.some(m => m.operations.some(o => o.anchor === anchor)))) setOpen(anchor, true)
+  await nextTick()
+  document.getElementById(anchor)?.scrollIntoView({ block: 'start' })
+}
+
+/** The model being read: the last whose top has passed 30% of the window; the first before any has. */
+function spy() {
+  const line = window.innerHeight * 0.3
+  const sections = [...document.querySelectorAll<HTMLElement>('.docs-model')]
+  const passed = sections.filter(s => s.getBoundingClientRect().top <= line)
+  active.value = (passed.at(-1) ?? sections[0])?.id ?? ''
+}
+let frame = 0
+const onScroll = () => {
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(spy)
+}
+watch(shown, () => nextTick(spy))
+
+onMounted(async () => {
+  await load()
+  await nextTick()
+  spy()
+  await followHash()
+  window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('hashchange', followHash)
+})
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('hashchange', followHash)
+})
+</script>
+
+<template>
+  <div class="docs-page" :data-density="density">
+    <header class="docs-header">
+      <div class="mx-auto w-full max-w-7xl docs-header-inner">
+        <div class="min-w-0 me-auto">
+          <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">API documentation</div>
+          <h1 class="docs-title">{{ title }}</h1>
+          <div v-if="doc" class="flex flex-wrap items-center gap-2 mt-2">
+            <Badge v-if="server?.description"><Icon name="stack-2" />{{ server.description }}</Badge>
+            <Badge variant="secondary">{{ doc.info.version }}</Badge>
+            <Badge variant="warning" v-if="!published"><Icon name="eye-off" />Not published</Badge>
+            <span v-if="built" class="text-sm text-muted-foreground">Updated {{ built }}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <template v-if="doc">
+            <Button variant="outline" as="a" :href="downloads.json" aria-label="Download openapi.json"><Icon name="download" />JSON</Button>
+            <Button variant="outline" as="a" :href="downloads.yaml" aria-label="Download openapi.yaml"><Icon name="download" />YAML</Button>
+          </template>
+          <ColorModeButton />
+        </div>
+      </div>
+    </header>
+
+    <div v-if="loading" class="mx-auto w-full max-w-7xl py-6">
+      <Card><CardContent><SkeletonLines :lines="8" /></CardContent></Card>
+    </div>
+
+    <div v-else-if="missing || !doc" class="mx-auto w-full max-w-7xl py-12">
+      <Card><CardContent>
+        <EmptyState icon="file-off" title="No API documentation is published here."
+          description="Its address may have changed, or it isn't published. Ask whoever shared it for a new link." />
+      </CardContent></Card>
+    </div>
+
+    <div v-else class="mx-auto w-full max-w-7xl docs-layout">
+      <aside class="docs-nav" aria-label="Models">
+        <InputGroup class="mb-4"><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="search" placeholder="Search endpoints" aria-label="Search endpoints" /></InputGroup>
+        <p v-if="!shown.length" class="text-sm text-muted-foreground">Nothing matches.</p>
+        <PanelList v-for="group in shown" :key="group.name" :model-value="active" :heading="group.name" :items="navItems(group)" class="mb-4"
+          @select="item => go(item.value)" />
+      </aside>
+
+      <main class="docs-main min-w-0">
+        <div class="docs-jump flex flex-col gap-2 mb-4">
+          <InputGroup><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="search" placeholder="Search endpoints" aria-label="Search endpoints" /></InputGroup>
+          <SelectMenu :model-value="active || undefined" :items="jumpItems" placeholder="Go to a model" aria-label="Go to a model"
+            @update:model-value="value => value && go(String(value))" />
+        </div>
+
+        <Card class="mb-6"><CardHeader><CardTitle>Using the API</CardTitle></CardHeader><CardContent>
+          <div class="flex flex-col gap-4">
+            <p v-if="doc.info.description" class="text-muted-foreground"><DocText :text="doc.info.description" /></p>
+            <div>
+              <div class="docs-label">Address</div>
+              <div class="flex items-center gap-2 min-w-0">
+                <code class="docs-address">{{ address }}</code>
+                <CopyButton variant="ghost" size="sm" :text="address" icon-only label="Copy the address" />
+              </div>
+            </div>
+            <div v-if="scheme">
+              <div class="docs-label">Authentication</div>
+              <CodeView :code="`Authorization: Bearer ${scheme.bearerFormat?.includes('gak_') ? 'gak_…' : '…'}`" language="text" :copy="false" class="mb-2" />
+              <p class="text-sm text-muted-foreground">{{ scheme.description }}</p>
+            </div>
+          </div>
+        </CardContent></Card>
+
+        <p v-if="search && !modelCount" class="text-muted-foreground">No endpoints match “{{ search }}”.</p>
+
+        <template v-for="group in shown" :key="group.name">
+          <h2 class="docs-group">{{ group.name }}</h2>
+          <section v-for="model in group.models" :id="model.anchor" :key="model.anchor" class="docs-model" :aria-labelledby="`${model.anchor}-title`">
+            <div class="flex flex-wrap items-baseline gap-2 mb-2">
+              <h3 :id="`${model.anchor}-title`" class="docs-model-title">{{ model.name }}</h3>
+              <span class="text-sm text-muted-foreground">{{ model.operations.length }} {{ model.operations.length === 1 ? 'endpoint' : 'endpoints' }}</span>
+            </div>
+            <p v-if="model.description" class="text-muted-foreground"><DocText :text="model.description" /></p>
+            <Card v-if="model.schema" class="mb-4 gap-0 pb-0"><CardHeader class="border-b">
+                <h4 class="font-heading text-base font-medium">{{ model.name }}'s properties</h4>
+              </CardHeader>
+              <SchemaTable :doc="doc" :schema="model.schema" :label="`${model.name}'s properties`" />
+            </Card>
+            <OperationCard v-for="operation in model.operations" :key="operation.anchor" :doc="doc" :operation="operation" :models="modelLinks"
+              :open="opened.has(operation.anchor)" @update:open="value => setOpen(operation.anchor, value)" @link="setOpen(operation.anchor, true)" />
+          </section>
+        </template>
+
+        <section v-if="problem && !search" id="errors" class="docs-model">
+          <h2 class="docs-group">Errors</h2>
+          <p class="text-muted-foreground">When a request fails, the answer is problem details (RFC 9457), as JSON.</p>
+          <Card class="gap-0 py-0">
+            <SchemaTable :doc="doc" :schema="problem" label="Problem details" />
+          </Card>
+        </section>
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.docs-page { min-height: 100vh; background: var(--background); }
+.docs-header { background: var(--card); border-bottom: 1px solid var(--border); }
+.docs-header-inner { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 3); padding-block: calc(var(--spacing) * 4); }
+.docs-title { font-size: 1.5rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.docs-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: calc(var(--spacing) * 6); padding-block: calc(var(--spacing) * 5); }
+.docs-nav { position: sticky; top: calc(var(--spacing) * 4); align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; }
+.docs-jump { display: none; }
+.docs-label { font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: calc(var(--spacing) * 1); }
+.docs-address { padding: 0; background: none; color: var(--foreground); font-size: 0.875rem; overflow-wrap: anywhere; min-width: 0; }
+.docs-group { font-size: 1.25rem; font-weight: 600; margin: calc(var(--spacing) * 6) 0 calc(var(--spacing) * 3); }
+.docs-model { scroll-margin-top: calc(var(--spacing) * 4); margin-bottom: calc(var(--spacing) * 6); }
+.docs-model-title { font-size: 1.125rem; font-weight: 600; }
+.docs-main :deep(.docs-operation) { scroll-margin-top: calc(var(--spacing) * 4); }
+
+/* Below a laptop's width the models are a menu above, not a column beside. */
+@media (max-width: 991.98px) {
+  .docs-layout { grid-template-columns: minmax(0, 1fr); }
+  .docs-nav { display: none; }
+  .docs-jump { display: flex; }
+}
+</style>

@@ -1,0 +1,56 @@
+<script setup lang="ts">
+// A Module component's module and inputs, in the inspector: the module (chosen from the project's,
+// which sizes it), and a value for each of its inputs, fixed or an expression read where the
+// component is ({{ ordersTable.selectedRow.CustomerId }}). Left empty, an input has its default; a
+// required one must be given. Values for inputs the module no longer has are marked, to remove.
+import { computed } from 'vue'
+import type { JsonValue, PageComponent, PropertyDefinition } from '../../api'
+import { useBuilder } from './builder'
+import ExpressionInput from './ExpressionInput.vue'
+import { inputsOf } from './modules'
+import { Button, FormField, SelectMenu } from '@ternarytech-io/gears-ui'
+
+const props = defineProps<{ definition: PropertyDefinition; value: JsonValue | undefined; component: PageComponent; disabled?: boolean }>()
+const builder = useBuilder()
+const module = computed(() => builder.moduleNamed(props.component.props?.module))
+const given = computed(() => (props.value && typeof props.value === 'object' && !Array.isArray(props.value) ? props.value as Record<string, JsonValue> : {}))
+const moduleItems = computed(() => builder.modules.value.map(m => ({ label: m.name, value: m.name, description: m.description ?? undefined })))
+const stale = computed(() => Object.keys(given.value).filter(k => !inputsOf(module.value).some(i => i.name === k)))
+const text = (v: JsonValue | undefined) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v))
+
+function choose(name: string | number | null | undefined) {
+  // Its size follows the module's when it's chosen, and its data inputs are given the page's items.
+  builder.setModule(props.component.id, builder.moduleNamed(name))
+}
+function set(name: string, value: string) {
+  const next = { ...given.value }
+  if (value === '') delete next[name]
+  else next[name] = value
+  builder.setProp(props.component.id, 'inputs', next)
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-2">
+    <FormField label="Module" :description="module?.description ?? undefined">
+      <SelectMenu :model-value="module?.name ?? null" :items="moduleItems" placeholder="Choose a module" :disabled="disabled" aria-label="Module"
+        @update:model-value="choose" size="sm" />
+    </FormField>
+    <template v-if="module">
+      <label class="property-label">{{ definition.label }}</label>
+      <div v-if="!inputsOf(module).length" class="text-sm text-muted-foreground">{{ module.name }} takes no inputs.</div>
+      <FormField v-for="input in inputsOf(module)" :key="input.name" :label="input.name" :required="input.required"
+        :description="`${input.type}${input.default !== undefined && input.default !== '' && input.default !== null ? `; ${JSON.stringify(input.default)} when it's empty` : ''}`">
+        <ExpressionInput :model-value="text(given[input.name])" :from="component" :disabled="disabled" :aria-label="input.name" placeholder="Fixed, or {{ … }}"
+          @update:model-value="(v: string) => set(input.name, v)" />
+      </FormField>
+      <div v-for="name in stale" :key="name" class="text-sm text-destructive">
+        {{ module.name }} has no input {{ name }}. <Button variant="link" size="sm" :disabled="disabled" @click="set(name, '')">Remove it</Button>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.property-label { font-size: 0.8125rem; color: var(--muted-foreground); margin: 0; }
+</style>

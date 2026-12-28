@@ -1,0 +1,50 @@
+<script setup lang="ts">
+// Follows one build run: polls until it finishes, showing its status and log. `fill` lets the log
+// take the height it's given (the History section) instead of a short scroll box.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { api, buildColor, formatDate, type BuildRun } from '../api'
+import { Badge, LogView, Spinner } from '@ternarytech-io/gears-ui'
+import { badgeVariant } from '../badge'
+
+const props = defineProps<{ projectId: string; runId: string; fill?: boolean }>()
+const emit = defineEmits<{ finished: [run: BuildRun] }>()
+
+const run = ref<BuildRun | null>(null)
+let timer: ReturnType<typeof setTimeout> | undefined
+let stopped = false
+
+const done = computed(() => run.value && !['Queued', 'Running'].includes(run.value.status))
+const duration = computed(() => {
+  if (!run.value?.started || !run.value.finished) return ''
+  const seconds = Math.round((Date.parse(run.value.finished + 'Z') - Date.parse(run.value.started + 'Z')) / 1000)
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+})
+
+async function poll() {
+  try {
+    run.value = await api.build(props.projectId, props.runId)
+  } catch {
+    // Keep polling through brief errors.
+  }
+  if (stopped) return
+  if (done.value) emit('finished', run.value!)
+  else timer = setTimeout(poll, 1500)
+}
+
+onMounted(poll)
+watch(() => props.runId, () => { clearTimeout(timer); run.value = null; poll() })
+onBeforeUnmount(() => { stopped = true; clearTimeout(timer) })
+</script>
+
+<template>
+  <div :class="['flex flex-col gap-4', { 'min-h-0 flex-1': fill }]">
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <strong>{{ run?.title ?? 'Build' }}</strong>
+      <Badge :variant="badgeVariant(buildColor[run?.status ?? 'Queued'])">{{ run?.status ?? 'Starting' }}</Badge>
+      <Spinner v-if="!done" show-label label="Working; this takes a little while…" />
+      <span v-else class="text-muted-foreground">{{ formatDate(run!.finished) }}<template v-if="duration"> · {{ duration }}</template></span>
+      <code v-if="run?.commit" class="text-sm text-muted-foreground">{{ run.commit.slice(0, 10) }}</code>
+    </div>
+    <LogView :text="run?.log ?? ''" :fill="fill" empty="Waiting for output…" />
+  </div>
+</template>
