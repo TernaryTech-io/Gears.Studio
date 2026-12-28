@@ -9,6 +9,7 @@
 // but on no project (AU11) has only their apps, and Account in the user's menu.
 import { computed, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
+import { useMediaQuery } from '@vueuse/core'
 import {
   AppShell, Breadcrumbs, ColorModeButton, CommandPalette, SearchButton, Toaster, TooltipProvider, useCommandPalette,
   type BreadcrumbStep, type CommandPaletteGroup, type NavItem, type NavSection
@@ -96,7 +97,9 @@ const footerNav = computed<NavItem[]>(() => projectId.value && !appsOnly.value
   ? [{ label: 'Administration', icon: 'shield', badge: licenseWarning.value ? '!' : undefined, children: adminItems.value }]
   : [])
 
-// Where the page is: the project, its menu group and section; or Administration and the page.
+// Where the page is: the project, its menu group and section; or Administration and the page. On a
+// phone the group (which isn't a link) is left out, so the trail fits beside the top bar's buttons.
+const phone = useMediaQuery('(max-width: 639px)')
 const trail = computed<BreadcrumbStep[]>(() => {
   const id = projectId.value
   if (id) {
@@ -104,7 +107,7 @@ const trail = computed<BreadcrumbStep[]>(() => {
     const steps: BreadcrumbStep[] = [{ label: projectName.value, to: `/projects/${id}` }]
     if (!sectionId) return [...steps, { label: 'Dashboard' }]
     const group = sectionGroups.find(g => g.sections.some(s => s.id === sectionId))
-    if (group && group.sections.length > 1) steps.push({ label: group.label })
+    if (group && group.sections.length > 1 && !phone.value) steps.push({ label: group.label })
     return [...steps, { label: group?.sections.find(s => s.id === sectionId)?.label ?? sectionId }]
   }
   const admin = adminItems.value.find(item => item.to === route.path)
@@ -161,7 +164,8 @@ watch(searchOpen, async open => {
         <UserMenu />
       </template>
       <template #topbar>
-        <Breadcrumbs :items="trail" />
+        <!-- One line: where it's narrow, the steps before the page shorten. -->
+        <Breadcrumbs :items="trail" class="min-w-0 [&_li]:whitespace-nowrap [&_li:has([data-slot=breadcrumb-link])]:min-w-0 [&_ol]:flex-nowrap [&_[data-slot=breadcrumb-link]]:block [&_[data-slot=breadcrumb-link]]:truncate" />
       </template>
       <template #actions>
         <!-- Inside a project the section's actions need the room: search is an icon. -->

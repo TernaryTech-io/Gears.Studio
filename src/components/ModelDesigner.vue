@@ -33,6 +33,7 @@ import { addToProjectDatabase, copyDiffers, draftModel, isDocumentProvider, proj
 import { draftKey as draftKeyOf, normalize, readDraft as readStoredDraft, type Draft } from '../modelDraft'
 import BuildLog from './BuildLog.vue'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import { projectSaved } from '../projectBuild'
 import DatasetEditor from './DatasetEditor.vue'
 import PropertyFormTab from './PropertyFormTab.vue'
@@ -910,7 +911,7 @@ const slideoverOpen = computed({
   <SectionLayout :title="mode === 'datasets' ? 'Datasets' : 'Models'">
     <template v-if="mode === 'datasets'" #panel-header>
       <div class="flex flex-col gap-2 p-4 border-b">
-        <Button size="sm" class="w-full" :variant="doc.datasets.length ? 'outline' : 'default'" :disabled="!canEdit || !model?.references" @click="addDataset"><Icon name="plus" />New dataset</Button>
+        <Button size="sm" class="w-full" :disabled="!canEdit || !model?.references" @click="addDataset"><Icon name="plus" />New dataset</Button>
         <InputGroup v-if="doc.datasets.length" class="h-8"><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="datasetSearch" placeholder="Search datasets…" aria-label="Search datasets" /></InputGroup>
       </div>
     </template>
@@ -926,7 +927,7 @@ const slideoverOpen = computed({
           <SelectMenu searchable :model-value="source || projectDatabase" :items="sourceItems" size="sm" aria-label="Data source"
             @update:model-value="pickSource" />
         </div>
-        <Button size="sm" class="w-full" :variant="sourceModels.length ? 'outline' : 'default'" :disabled="!canAddModel" :title="addModelTitle" @click="addModel"><Icon name="plus" />New model</Button>
+        <Button size="sm" class="w-full" :disabled="!canAddModel" :title="addModelTitle" @click="addModel"><Icon name="plus" />New model</Button>
         <Button v-if="!source || isShapes" variant="outline" size="sm" type="button" :disabled="!canEdit"
           :title="isShapes ? 'Shapes made from a sample CSV, XLSX, JSON or YAML file' : 'Models made from a CSV, XLSX, JSON, YAML or DBML file'" @click="importOpen = true" class="w-full"><Icon name="file-import" />New from file…</Button>
         <div v-if="!source || isShapes" class="flex gap-2">
@@ -941,7 +942,7 @@ const slideoverOpen = computed({
     <template v-if="mode === 'models'" #panel>
       <p v-if="!sourceModels.length && selectedSource?.kind === 'Database'" class="p-4 text-sm text-muted-foreground">
         No models yet. Pick its tables and views in
-        <RouterLink class="link" :to="{ path: `/projects/${projectId}/sources`, query: { tables: selectedSource.name } }">External Data Sources</RouterLink>.
+        <RouterLink class="link" :to="{ path: `/projects/${projectId}/sources`, query: { source: selectedSource.name, tab: 'tables' } }">External Data Sources</RouterLink>.
       </p>
       <p v-else-if="!sourceModels.length && selectedSource" class="p-4 text-sm text-muted-foreground">
         No model yet. {{ selectedSource.kind === 'Xlsx' ? 'Add a model for a sheet of the workbook.' : 'Add the one model this file holds.' }}
@@ -996,15 +997,12 @@ const slideoverOpen = computed({
       </p>
     </template>
 
-    <Teleport defer to="#project-actions">
-      <template v-if="model?.canEdit">
-        <span class="text-sm text-muted-foreground whitespace-nowrap" aria-live="polite">{{ status }}</span>
-        <Button v-if="aiStatus?.available" variant="outline" type="button" @click="aiOpen = true"><Icon name="sparkles" />Ask AI</Button>
-        <Button v-if="runId && !runDone" variant="outline" type="button" @click="buildOpen = true"><Spinner v-if="true" />Saving…</Button>
-        <!-- [ Save | Build | Discard ] (Project-Build-Plan): saving keeps the changes; building compiles them and updates the database. -->
-        <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="busy && !buildOpen" :can-edit="canEdit" @save="review" @discard="discard" @built="built" />
-      </template>
-    </Teleport>
+    <SectionActions v-if="model?.canEdit" :status="status">
+      <Button v-if="aiStatus?.available" variant="outline" size="sm" type="button" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
+      <Button v-if="runId && !runDone" variant="outline" size="sm" type="button" @click="buildOpen = true"><Spinner /><span class="max-sm:sr-only">Saving…</span></Button>
+      <!-- [ Save | Build | Discard ] (Project-Build-Plan): saving keeps the changes; building compiles them and updates the database. -->
+      <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="busy && !buildOpen" :can-edit="canEdit" @save="review" @discard="discard" @built="built" />
+    </SectionActions>
 
     <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction class="flex items-center gap-1" v-if="error.includes('Reload')"><Button variant="outline" size="sm" type="button" @click="load" class="text-destructive">Reload</Button></AlertAction></Alert>
     <Alert variant="info" v-if="restored && dirty" class="shrink-0"><Icon name="history" /><AlertTitle>{{ `Your unsaved changes from ${new Date(restored).toLocaleString()} are back.` }}</AlertTitle><AlertDescription>They're a draft until you save and build.</AlertDescription><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="restored = null"><Icon name="x" /></Button></AlertAction></Alert>

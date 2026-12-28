@@ -31,13 +31,13 @@ export const sectionGroups: SectionGroup[] = [
       { id: 'datasets', label: 'Datasets', icon: 'list-details', workspace: true },
       { id: 'data', label: 'Queries', icon: 'table', workspace: true },
       {
-        id: 'sources', label: 'External Data Sources', icon: 'plug-connected',
-        description: 'Data from outside the Project Database: files now, other databases and APIs later. The model of each is built in Models.'
+        id: 'converters', label: 'Converters', icon: 'transform', workspace: true,
+        description: "Converters turn incoming values into a property's type, such as '1.234,50 €' into a decimal. Built here, then used on a property's Conversions tab. Saved with the project's files, so they're promoted like them."
       },
       {
-        id: 'converters', label: 'Converters', icon: 'transform',
-        description: "Converters turn incoming values into a property's type, such as '1.234,50 €' into a decimal. Built here, then used on a property's Conversions tab. Saved with the project's files, so they're promoted like them."
-      },      
+        id: 'sources', label: 'External Data Sources', icon: 'plug-connected', workspace: true,
+        description: 'Data from outside the Project Database: files now, other databases and APIs later. The model of each is built in Models.'
+      },
       { id: 'code', label: 'Code', icon: 'code', workspace: true }
     ]
   },

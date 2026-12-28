@@ -5,16 +5,17 @@
 // that the builder changes here or by chatting, then approves. Gears makes the project, the AI builds
 // all of it with Gears' own tools as one change, and Gears builds it (making the tables and loading the
 // sample data) and opens it.
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, errorText, type AiBuildView, type AiChatMessage, type AiEvent, type AiPlan, type AiPlanItem, type BuildRun, type Provider, type ProviderInfo } from '../api'
+import { api, errorText, type AiBuildView, type AiEvent, type AiPlan, type AiPlanItem, type BuildRun } from '../api'
 import StudioPage from '../components/StudioPage.vue'
 import DatabaseConnectionForm from '../components/DatabaseConnectionForm.vue'
 import AiBuildSteps from '../components/ai/AiBuildSteps.vue'
 import AiQuestionsCard from '../components/ai/AiQuestionsCard.vue'
 import AiReply from '../components/ai/AiReply.vue'
-import { applyEvent, replyEntry, userEntry, type AiEntry } from '../components/ai/aiEntries'
+import { applyEvent, replyEntry, type AiEntry } from '../components/ai/aiEntries'
 import { useAiStatus } from '../components/ai/aiStatus'
+import { createPlanChat, providerNames, usePlanChat } from '../components/ai/planChat'
 import { loadLicense } from '../session'
 import { Alert, AlertTitle, Button, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, FormField, Icon, Input, SelectMenu, Spinner, Textarea } from '@ternarytech-io/gears-ui'
 
@@ -22,47 +23,17 @@ const route = useRoute()
 const router = useRouter()
 const aiStatus = useAiStatus()
 
-// ---- Planning, by chat ----
-const entries = ref<AiEntry[]>([])
-const draft = ref('')
-const running = ref(false)
+// ---- Planning, by chat: the Projects page's Ask AI conversation, carried on ----
+// Opened for a project (?project=), there's its staged build to see or carry on, and no planning.
+const resumed = typeof route.query.project === 'string'
+const chat = resumed ? createPlanChat() : usePlanChat()
+const { entries, draft, running, plan, name, provider, connectionString, connectionReady, providerItems, started, canSend, send, stop } = chat
 const list = ref<HTMLElement>()
-let stop: AbortController | null = null
-
 async function scrollDown() {
   await nextTick()
   list.value?.scrollTo({ top: list.value.scrollHeight })
 }
-
-async function send(text = draft.value) {
-  const message = text.trim()
-  if (!message || running.value) return
-  const history: AiChatMessage[] = entries.value.filter(e => e.text.trim()).map(e => ({ role: e.role, text: e.text }))
-  // The plan as it is now, changed or not, so "make it smaller" means this one.
-  if (plan.value) history.push({ role: 'user', text: `The plan as it is now: ${JSON.stringify(plan.value)}` })
-  entries.value.push(userEntry(message))
-  entries.value.push(replyEntry())
-  const entry = entries.value[entries.value.length - 1]!
-  draft.value = ''
-  running.value = true
-  stop = new AbortController()
-  await scrollDown()
-  try {
-    await api.aiPlan({ history, message, provider: provider.value }, event => {
-      if (event.type === 'plan' && event.text) {
-        plan.value = normalize(JSON.parse(event.text) as AiPlan)
-        name.value = plan.value.name
-      } else applyEvent(entry, event)
-      void scrollDown()
-    }, stop.signal)
-  } catch (e) {
-    entry.error = e instanceof DOMException && e.name === 'AbortError' ? 'Stopped.' : errorText(e, 'The AI couldn\'t be reached.')
-  } finally {
-    entry.working = false
-    running.value = false
-    stop = null
-  }
-}
+watch(entries, scrollDown, { deep: true })
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
@@ -71,12 +42,6 @@ function keydown(event: KeyboardEvent) {
 }
 
 // ---- The plan, to change and approve ----
-const plan = ref<AiPlan | null>(null)
-const name = ref('')
-const normalize = (p: AiPlan): AiPlan => ({
-  name: p.name ?? '', description: p.description ?? null, sampleData: p.sampleData !== false,
-  ...Object.fromEntries((['models', 'pickLists', 'pages', 'workflows'] as const).map(k => [k, (p[k] ?? []).map(i => ({ name: i.name ?? '', description: i.description ?? null, details: [...(i.details ?? [])] }))]))
-} as AiPlan)
 const sections: { key: 'models' | 'pickLists' | 'pages' | 'workflows'; title: string; noun: string; details: string }[] = [
   { key: 'models', title: 'Models', noun: 'model', details: 'Its fields, one a line' },
   { key: 'pickLists', title: 'Pick lists', noun: 'pick list', details: 'Its values, one a line' },
@@ -87,18 +52,8 @@ const detailsText = (item: AiPlanItem) => item.details.join('\n')
 const setDetails = (item: AiPlanItem, text: string) => { item.details = text.split('\n').map(l => l.trim()).filter(Boolean) }
 const add = (key: typeof sections[number]['key']) => plan.value![key].push({ name: '', description: null, details: [] })
 
-// The database: SQLite unless they choose another (which needs its connection string).
-const providers = ref<ProviderInfo[]>([])
-const provider = ref<Provider>('Sqlite')
-const connectionString = ref('')
 const build = ref(true)
-const providerNames: Record<Provider, string> = { PgSql: 'PostgreSQL', MsSql: 'SQL Server', MySql: 'MySQL', Sqlite: 'SQLite', MongoDb: 'MongoDB', LiteDb: 'LiteDB' }
-const providerItems = computed(() => providers.value.map(p => ({ value: p.provider, label: providerNames[p.provider] + (p.provider === 'Sqlite' ? ' (a file Gears keeps)' : '') })))
-const connectionReady = ref(false)
 const ready = computed(() => !!plan.value && !!name.value.trim() && plan.value.models.some(m => m.name.trim()) && connectionReady.value)
-// The database is chosen before the first message, and kept: the plan is made for it.
-const started = computed(() => entries.value.length > 0)
-const canSend = computed(() => !!draft.value.trim() && connectionReady.value)
 
 // ---- Making it ----
 const phase = ref<'plan' | 'making' | 'building' | 'done'>('plan')
@@ -199,11 +154,8 @@ const built = computed(() => run.value && ['Succeeded', 'Warning'].includes(run.
 const paused = computed(() => staged.value && staged.value.state !== 'Done')
 const open = () => projectId.value && router.push({ name: 'project', params: { id: projectId.value } })
 
-// Opened for a project (?project=): its staged build, to see or carry on.
-const resumed = ref(false)
 onMounted(async () => {
   if (typeof route.query.project === 'string') {
-    resumed.value = true
     projectId.value = route.query.project
     try {
       staged.value = await api.aiLatestBuild(route.query.project)
@@ -214,10 +166,11 @@ onMounted(async () => {
     }
     return
   }
-  providers.value = await api.providers().catch(() => [])
-  // From the Projects page: what they described waits here, for the database to be chosen first.
-  if (typeof route.query.q === 'string' && route.query.q.trim()) draft.value = route.query.q
+  void scrollDown()
+  await chat.loadProviders()
 })
+// A plan that's been made is done with; one that hasn't waits here, and in the Projects page's Ask AI.
+onBeforeUnmount(() => { if (projectId.value) chat.reset() })
 </script>
 
 <template>
@@ -225,7 +178,9 @@ onMounted(async () => {
     <Alert variant="info" v-if="aiStatus && !aiStatus.available"><Icon name="info-circle" /><AlertTitle>{{ aiStatus.reason ?? 'AI isn\'t available.' }}</AlertTitle></Alert>
     <div v-else class="grid grid-cols-12 gap-4">
       <div v-if="!resumed" :class="plan ? 'col-span-12 lg:col-span-5' : 'col-span-12 lg:col-span-8 lg:col-start-3'">
-        <Card class="h-full"><CardHeader><CardTitle>Plan it together</CardTitle></CardHeader><CardContent>
+        <Card class="h-full"><CardHeader><CardTitle>Plan it together</CardTitle><CardAction v-if="started && !running && phase === 'plan'">
+            <Button variant="ghost" size="sm" @click="chat.reset()"><Icon name="eraser" />New chat</Button>
+          </CardAction></CardHeader><CardContent>
           <div ref="list" class="ai-plan-chat flex flex-col gap-4 mb-4" aria-live="polite">
             <p v-if="!entries.length" class="text-muted-foreground">
               Say what it's for, who uses it, and what it keeps track of. For example: "A field service desk: customers, jobs with a status and a technician, and an email to the customer when a job is done."
@@ -234,7 +189,7 @@ onMounted(async () => {
               <div v-if="entry.role === 'user'" class="ai-bubble ms-auto">{{ entry.text }}</div>
               <template v-else>
                 <AiReply :entry="entry" />
-                <AiQuestionsCard v-if="entry.questions?.length" :questions="entry.questions" :disabled="running || phase !== 'plan'" class="mt-2"
+                <AiQuestionsCard v-if="entry.questions?.length" :questions="entry.questions" :disabled="running || phase !== 'plan'" :answered="at < entries.length - 1" class="mt-2"
                   @answer="send" />
               </template>
             </div>
@@ -250,7 +205,7 @@ onMounted(async () => {
           <div v-if="phase === 'plan'" class="flex gap-2 items-end">
             <Textarea v-model="draft" class="flex-1" :rows="2" autoresize :placeholder="plan ? 'Change the plan: “No workflows yet”, “Add invoices”…' : 'What do you want to build?'"
               aria-label="Message" :disabled="running" @keydown="keydown" />
-            <Button v-if="running" variant="outline" @click="stop?.abort()"><Icon name="player-stop" />Stop</Button>
+            <Button v-if="running" variant="outline" @click="stop"><Icon name="player-stop" />Stop</Button>
             <Button v-else :disabled="!canSend" @click="send()"><Icon name="send" />Send</Button>
           </div>
         </CardContent></Card>

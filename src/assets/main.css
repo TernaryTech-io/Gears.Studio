@@ -21,3 +21,6 @@ body { @apply text-base; }
   &:hover { text-decoration-line: underline; }
   @variant dark { color: color-mix(in oklab, var(--primary) 60%, var(--foreground)); }
 }
+
+/* Notifications at the bottom keep clear of a work section's footer bar (StudioPage), so they never cover Save. */
+html:has(#project-actions:not(:empty)) [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(var(--spacing) * 16 + 0.5rem); }

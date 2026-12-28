@@ -13,7 +13,7 @@ const converter = {
   numberStyles: [], dateStyles: [], dateFormats: [], datePattern: 'yyyy-MMM-dd hh:mm:ss.fffffffff tt', extract: null, casing: null
 }
 
-async function serve(page: Page) {
+async function serve(page: Page, converters: unknown[] = [converter]) {
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const path = new URL(route.request().url()).pathname
     const method = route.request().method()
@@ -37,7 +37,15 @@ async function serve(page: Page) {
     }
     if (path === '/api/projects/p1/converters' && method === 'PUT')
       return json(route, { error: 'invalid_converters', title: 'Some Converters have problems.', issues: [{ path: 'converters[0].datePattern', message: 'The pattern has too many f\'s.' }] }, 400)
-    if (path === '/api/projects/p1/converters') return json(route, { commit: 'abc', converters: [converter], uses: [] })
+    if (path === '/api/projects/p1/converters') return json(route, { commit: 'abc', converters, uses: [] })
+    if (path === '/api/projects/p1/model') return json(route, {
+      document: {
+        interface: 'IProjectTracker', baseCommit: 'abc', dataSources: [],
+        models: [{ name: 'Task', properties: [{ name: 'Title', type: 'String', nullable: false, required: true, maxLength: 100 }], relations: [] }],
+        datasets: [{ name: 'Priority', originalName: 'Priority', description: null, valueType: 'String', multiple: false, sort: 'None', allowNew: false, promoteValues: true, values: [] }]
+      },
+      provider: 'Sqlite', navigations: true, references: true, migrations: true, canEdit: true, build: null
+    })
     return json(route, [])
   })
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -52,6 +60,13 @@ test('A Converter\'s steps are tabs, and its culture is found by its name', asyn
   await expect(tabs).toHaveText(['Prepare the value', 'Read the value', 'Test the value'])
   await expect(page.getByText('Trim white space at the ends')).toBeVisible()
   await expect(page.getByText('Date pattern')).toHaveCount(0)
+  // Nothing is wider than the panel, at any density.
+  const panel = page.locator('.converters-panel')
+  for (const density of ['compact', 'comfortable', 'spacious']) {
+    await page.evaluate(d => { document.documentElement.dataset.density = d }, density)
+    expect(await panel.evaluate(e => e.scrollWidth - e.clientWidth), density).toBe(0)
+  }
+  await page.evaluate(() => { document.documentElement.dataset.density = 'compact' })
 
   await page.getByRole('tab', { name: 'Read the value' }).click()
   await expect(page.getByText('Trim white space at the ends')).toHaveCount(0)
@@ -85,4 +100,55 @@ test('A save with problems opens the tab of the first, which counts them', async
   await expect(page.getByRole('tab', { name: /Read the value/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tab', { name: /Read the value/ })).toContainText('1')
   await expect(page.getByText('The pattern has too many f\'s.')).toBeVisible()
+})
+
+test('Models, Datasets, Queries, Converters and Data Sources are laid out alike: the same panel, its New button first', async ({ page }) => {
+  await serve(page)
+  const looks: unknown[] = []
+  for (const [section, title, button] of [['model', 'Models', 'New model'], ['datasets', 'Datasets', 'New dataset'], ['data', 'Query builder', 'New query'], ['converters', 'Converters', 'New converter'], ['sources', 'Data Sources', 'New data source']] as const) {
+    await page.goto(`/projects/p1/${section}`)
+    const panel = page.getByRole('complementary', { name: title, exact: true })
+    const add = panel.getByRole('button', { name: button, exact: true })
+    await expect(add).toBeVisible()
+    // The primary button, though the list has something in it.
+    await expect(add).toHaveClass(/(^| )bg-primary( |$)/)
+    if (section !== 'data') await expect(add).toBeEnabled()
+    const [p, a] = [(await panel.boundingBox())!, (await add.boundingBox())!]
+    looks.push([p.x, p.y, p.width, a.x, a.width, a.height].map(Math.round))
+    await page.screenshot({ path: test.info().outputPath(`${section}.png`) })
+  }
+  expect(looks).toEqual(looks.map(() => looks[0]))
+
+  // The menu: Converters comes before External Data Sources.
+  const menu = await page.locator('[data-slot=sidebar]').first().getByRole('link').allInnerTexts()
+  const schema = menu.map(t => t.trim()).filter(t => ['Data Models', 'Datasets', 'Queries', 'Converters', 'External Data Sources', 'Code'].includes(t))
+  expect(schema).toEqual(['Data Models', 'Datasets', 'Queries', 'Converters', 'External Data Sources', 'Code'])
+})
+
+test('The panel lists the Converters, finds them by name, and adds one', async ({ page }) => {
+  await serve(page, [converter, { ...converter, name: 'Euro amount', output: 'Decimal', datePattern: null }])
+  await page.goto('/projects/p1/converters')
+  const panel = page.getByRole('complementary', { name: 'Converters', exact: true })
+  const items = panel.locator('[data-slot=panel-list-item]')
+  await expect(items).toHaveText([/Date Converter\s*Date & Time/, /Euro amount\s*Decimal/])
+  await panel.getByRole('textbox', { name: 'Search converters' }).fill('euro')
+  await expect(items).toHaveCount(1)
+  await items.first().click()
+  await expect(page.getByLabel('Name')).toHaveValue('Euro amount')
+
+  // A new one shows in the list, whatever was searched for, and Save is in the footer bar.
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await panel.getByRole('button', { name: 'New converter' }).click()
+  await expect(items).toHaveCount(3)
+  await expect(page.getByLabel('Name')).toHaveValue('Converter 3')
+  await expect(page.locator('#project-actions').getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+})
+
+test('With no Converters yet, the page says what they are and adds the first', async ({ page }) => {
+  await serve(page, [])
+  await page.goto('/projects/p1/converters')
+  await expect(page.getByText('No Converters yet', { exact: true })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('empty.png') })
+  await page.locator('section').getByRole('button', { name: 'New converter' }).click()
+  await expect(page.getByLabel('Name')).toHaveValue('Converter 1')
 })

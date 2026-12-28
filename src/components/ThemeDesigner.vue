@@ -16,6 +16,7 @@ import { api, errorText, type AppBuilderSettings, type Project } from '../api'
 import { defaultTheme, withDefaults, type FullTheme } from '../appTheme'
 import { initials } from '../format'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import DraftNotice from './DraftNotice.vue'
 import ThemeColorField from './ThemeColorField.vue'
 import { draftKey, useEditorDraft } from '../editorDraft'
@@ -207,12 +208,9 @@ const rows = [
     </ScaledFrame>
   </DefineSample>
 
-  <Teleport defer to="#project-actions">
-    <template v-if="canEdit && loaded">
-      <span class="text-sm text-muted-foreground whitespace-nowrap">{{ dirty ? 'Unsaved changes' : 'Saved' }}</span>
-      <SaveBuildGroup :project-id="project.id" :dirty="dirty" :busy="busy" @save="save" @discard="discard" />
-    </template>
-  </Teleport>
+  <SectionActions v-if="canEdit && loaded" :status="dirty ? 'Unsaved changes' : 'Saved'">
+    <SaveBuildGroup :project-id="project.id" :dirty="dirty" :busy="busy" @save="save" @discard="discard" />
+  </SectionActions>
 
   <div class="theme-designer">
     <Card class="settings gap-0 py-0">

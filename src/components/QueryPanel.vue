@@ -528,7 +528,7 @@ function addSort() {
           <div class="text-sm text-muted-foreground mb-1">Data Source</div>
           <SelectMenu searchable v-model="dataSource" :items="dataSourceItems" size="sm" aria-label="Data source" />
         </div>
-        <Button variant="outline" size="sm" @click="newQuery" class="w-full"><Icon name="plus" />New query</Button>
+        <Button size="sm" class="w-full" @click="newQuery"><Icon name="plus" />New query</Button>
         <InputGroup class="h-8"><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="savedSearch" placeholder="Search queries…" aria-label="Search queries" /></InputGroup>
       </div>
     </template>
@@ -579,7 +579,7 @@ function addSort() {
         <span class="text-muted-foreground">{{ load.complete ? `The whole ${load.sheet ? `sheet ${load.sheet}` : 'file'}.` : `The first ${load.take?.toLocaleString()} rows only: totals and counts cover just those.` }}</span>
         <Badge variant="warning" v-if="stale.length" :title="stale.join(' ')"><Icon name="refresh-alert" />Out of date</Badge>
         <Button variant="ghost" size="xs" @click="loadFile(load.take === null)"><Spinner v-if="loading" /><Icon v-else name="refresh" />Reload</Button>
-        <Button as-child variant="ghost" size="xs"><RouterLink :to="{ path: `/projects/${projectId}/sources`, query: { data: dataSource } }"><Icon name="table" />Manage</RouterLink></Button>
+        <Button as-child variant="ghost" size="xs"><RouterLink :to="{ path: `/projects/${projectId}/sources`, query: { source: dataSource, tab: 'data' } }"><Icon name="table" />Manage</RouterLink></Button>
       </div>
     </template>
     <Alert variant="info" v-else-if="live && schema && !schema.sources.length" class="shrink-0"><Icon name="info-circle" /><AlertTitle>{{ `${dataSource} has no models yet` }}</AlertTitle><AlertDescription>Read its tables from External Data Sources (Tables), save them in Models, then query them here.</AlertDescription></Alert>

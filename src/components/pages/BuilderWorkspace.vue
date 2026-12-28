@@ -6,7 +6,7 @@
 // its components, data items, variables and inputs, saved to .gears/modules/.
 // While the theme has a footer, the Page Builder lists it first (`FooterKey`): the Application's
 // footer, built like a page but holding components only, saved to .gears/footer.json.
-// Save and Discard sit in the top bar; each save is a commit to Development. Keyboard: Ctrl+Z and
+// Save and Discard sit in the footer bar; each save is a commit to Development. Keyboard: Ctrl+Z and
 // Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Ctrl+S saves, Ctrl+D duplicates, Delete deletes, Escape
 // selects the container of the selection.
 import { computed, onBeforeUnmount, onMounted, provide, ref, toRef, watch } from 'vue'
@@ -29,6 +29,7 @@ import { evaluateText } from './expressions'
 import { ApiError, type PageDataResult } from '../../api'
 import OutlineTab from './OutlineTab.vue'
 import SaveBuildGroup from '../SaveBuildGroup.vue'
+import SectionActions from '../SectionActions.vue'
 import DraftNotice from '../DraftNotice.vue'
 import { draftKey, useEditorDraft, type StoredDraft } from '../../editorDraft'
 import { projectSaved } from '../../projectBuild'
@@ -443,13 +444,10 @@ const previewDensity = computed({
 </script>
 
 <template>
-  <Teleport defer to="#project-actions">
-    <template v-if="canEdit">
-      <span v-if="open" class="text-sm text-muted-foreground whitespace-nowrap">{{ dirty ? 'Unsaved changes' : 'Saved' }}</span>
-      <Button v-if="aiStatus?.available" variant="outline" @click="aiOpen = true"><Icon name="sparkles" />Ask AI</Button>
-      <SaveBuildGroup :project-id="project.id" :dirty="!!open && dirty" :busy="busy" @save="save" @discard="discard" />
-    </template>
-  </Teleport>
+  <SectionActions v-if="canEdit" :status="open ? (dirty ? 'Unsaved changes' : 'Saved') : undefined">
+    <Button v-if="aiStatus?.available" variant="outline" size="sm" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
+    <SaveBuildGroup :project-id="project.id" :dirty="!!open && dirty" :busy="busy" @save="save" @discard="discard" />
+  </SectionActions>
   <AiChatPanel v-if="aiStatus?.available && canEdit" v-model:open="aiOpen" :project-id="project.id" place="app-builder" :context="aiContext" :blocked="aiBlocked"
     @saved="aiSaved" />
 
@@ -547,7 +545,8 @@ const previewDensity = computed({
 </template>
 
 <style scoped>
-.page-builder { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+/* Its panels reach the footer bar, so a line parts them. */
+.page-builder { display: flex; flex-direction: column; height: 100%; min-height: 0; border-bottom: 1px solid var(--border); }
 .builder-toolbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border); background: var(--card); }
 .page-picker { width: 16rem; }
 .builder-panels { flex: 1; min-height: 0; display: grid; grid-template-columns: 17rem minmax(0, 1fr) 20rem; }

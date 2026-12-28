@@ -92,3 +92,32 @@ test('Snowflake and Azure Cosmos DB have their own details', async ({ page }) =>
   await page.getByRole('textbox', { name: 'Database', exact: true }).fill('crm')
   await expect(page.locator('.connection-string')).toHaveText('AccountEndpoint=https://crm.documents.azure.com:443/;AccountKey=****;Database=crm')
 })
+
+test('The wizard has New project\'s size and place, on each step, and Cancel goes back to the list', async ({ page }) => {
+  await serve(page, [])
+  await page.setViewportSize({ width: 1700, height: 1000 })
+  // The steps' card: where it starts across the page, and how wide it is (its height on the page follows the description's).
+  const card = async () => {
+    const box = (await page.locator('[data-slot=card]').first().boundingBox())!
+    return [box.x, box.width].map(Math.round)
+  }
+  await page.goto('/projects/new')
+  await expect(page.getByRole('heading', { name: 'New project', level: 1 })).toBeVisible()
+  const newProject = await card()
+
+  await page.goto('/projects/p1/sources')
+  await page.getByRole('button', { name: 'New data source' }).first().click()
+  await expect(page.getByText('Where the data comes from.', { exact: true })).toBeVisible()
+  expect(await card()).toEqual(newProject)
+  await page.screenshot({ path: test.info().outputPath('kind.png') })
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'CSV options' })).toBeVisible()
+  expect(await card()).toEqual(newProject)
+  await page.screenshot({ path: test.info().outputPath('options.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL(/\/sources$/)
+  await expect(page.getByRole('complementary', { name: 'Data Sources', exact: true })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('list.png') })
+})

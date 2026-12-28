@@ -3,7 +3,7 @@
 // the top bar. The sidebar and the top bar's switchers navigate between sections, projects and
 // environments. Sections the back end can't serve yet show what's planned.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle, Avatar, AvatarFallback, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, DataTable, FormField, Icon, Input, InputTags, SelectMenu, Separator, Switch, useToast, type TableColumn } from '@ternarytech-io/gears-ui'
 import {
   api, errorText, projectRoles,
@@ -52,10 +52,14 @@ import NumberInput from '../components/NumberInput.vue'
 const aiStatus = useAiStatus()
 
 const props = defineProps<{ id: string; section?: string }>()
+const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
 const current = computed(() => sectionOf(props.section))
+// External Data Sources' wizard (?new=1) is a page of its own, laid out as New project is, not a work section.
+const wizard = computed(() => current.value.id === 'sources' && route.query.new !== undefined)
+const workspace = computed(() => !!current.value.workspace && !wizard.value)
 // An earlier section id (such as views) moves to the current one, so the menu shows it.
 watch(() => props.section, section => {
   if (section && current.value.id !== section && current.value !== sectionOf(undefined)) router.replace(`/projects/${props.id}/${current.value.id}`)
@@ -171,12 +175,14 @@ async function destroy() {
 
 <template>
   <!-- The dashboard brings its own heading: the environment's name. -->
-  <StudioPage :flush="current.workspace" :centered="!!current.centered" :title="current.workspace || current.id === 'overview' ? undefined : current.label"
-    :description="current.workspace || current.id === 'overview' ? undefined : current.description">
-    <!-- The work sections put their actions here (the model builder's save and build). -->
+  <StudioPage :flush="workspace" :centered="!!current.centered || wizard" :icon="wizard ? current.icon : undefined" :title="workspace || current.id === 'overview' ? undefined : current.label"
+    :description="workspace || current.id === 'overview' ? undefined : current.description">
     <template #actions>
-      <div v-if="current.workspace" id="project-actions" class="flex items-center gap-2" />
-      <Button v-if="session.hasApplication" variant="outline" as="a" :href="launchHref" target="_blank"><Icon name="external-link" />Launch</Button>
+      <Button v-if="session.hasApplication" variant="outline" as="a" :href="launchHref" target="_blank"><Icon name="external-link" /><span class="max-sm:sr-only">Launch</span></Button>
+    </template>
+    <!-- The work sections put their actions here (SectionActions): their status, save and build. -->
+    <template v-if="workspace" #footer>
+      <div id="project-actions" class="flex min-w-0 items-center justify-end gap-2" />
     </template>
 
     <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>

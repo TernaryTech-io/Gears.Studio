@@ -5,6 +5,7 @@
 // environment's file is uploaded to Gears, which writes it into that environment's Project
 // Database, and each environment's connection string is in its Vault.
 import { toIdentifier, toTitleCase } from './casing'
+import type { SelectOption } from '@ternarytech-io/gears-ui'
 import type { CsvSettings, DatabaseKind, DatabaseProvider, DataSourceKind, DataSourceLoad, DataSourceModel, DataSourceSheet, ModelDocument, PropertyModel, RecordModel, RelationModel, XlsxSettings } from './api'
 
 export const defaultCsvSettings = (): CsvSettings => ({
@@ -48,6 +49,16 @@ export function defaultSecret(name: string) {
   const pascal = toIdentifier(name)
   return pascal ? `${pascal}.ConnectionString` : 'ConnectionString'
 }
+
+/** What a data source's Vault secret says it is. */
+export const secretDescription = (name: string) => `The connection string of the ${name} data source.`
+export const settingsDescription = (name: string) => `The connection settings of the ${name} data source.`
+
+/** What the project may do with a database. */
+export const accessItems: SelectOption<'read' | 'write'>[] = [
+  { value: 'read', label: 'Read-only', description: 'The project only reads it: no creates, updates or deletes, in the API, forms or the app\'s code.' },
+  { value: 'write', label: 'Read and write', description: 'The app can create, update and delete its records, through their models. Gears never changes its tables.' }
+]
 
 /** Whether a name can name a Vault secret (the server's rule). */
 export function isSecretName(name: string) {

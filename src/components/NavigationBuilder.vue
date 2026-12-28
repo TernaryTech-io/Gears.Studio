@@ -15,6 +15,7 @@ import {
 import { api, errorText, filesPageName, type Project } from '../api'
 import { arrange, byPageOrder, defaultPageIcon, menuPages, type AppNavigation, type MenuNode, type MenuPage } from '../appNavigation'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import DraftNotice from './DraftNotice.vue'
 import ExportPieceModal from './sharing/ExportPieceModal.vue'
 import ImportPieceModal from './sharing/ImportPieceModal.vue'
@@ -258,12 +259,9 @@ const exportItems = computed(() => selected.value && !isFiles(selected.value) &&
 </script>
 
 <template>
-  <Teleport defer to="#project-actions">
-    <template v-if="canEdit && loaded">
-      <span v-if="pages.length" class="text-sm text-muted-foreground whitespace-nowrap">{{ dirty ? 'Unsaved changes' : 'Saved' }}</span>
-      <SaveBuildGroup :project-id="project.id" :dirty="dirty" :busy="busy" @save="save" @discard="discard" />
-    </template>
-  </Teleport>
+  <SectionActions v-if="canEdit && loaded" :status="pages.length ? (dirty ? 'Unsaved changes' : 'Saved') : undefined">
+    <SaveBuildGroup :project-id="project.id" :dirty="dirty" :busy="busy" @save="save" @discard="discard" />
+  </SectionActions>
 
   <div class="navigation-builder">
     <Card class="menu gap-0 py-0">
