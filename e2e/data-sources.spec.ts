@@ -183,7 +183,7 @@ test('Removing the chosen one leaves the next; with none, the page says what the
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('No data sources yet', { exact: true })).toBeVisible()
-  await expect(page.getByText('Some changes to data sources aren\'t saved yet.')).toBeVisible()
+  await expect(page.locator('[data-slot=page-footer]')).toContainText('Model draft · not saved')
   await page.screenshot({ path: test.info().outputPath('empty.png') })
   await panel(page).getByRole('button', { name: 'New data source' }).click()
   await expect(page.getByText('Where the data comes from.', { exact: true })).toBeVisible()

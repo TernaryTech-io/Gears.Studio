@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
-// A work section's footer bar (StudioPage, SectionActions): where its changes stand and
-// [ Save | Build | Discard ], at the right, on every section that saves; as tall as the top bar, at
-// the foot of the window at any width, with nothing overlapping. Sections with nothing to save have
-// none. A small fake Gears server answers here.
+// A project's footer bar (StudioPage): where its changes stand and [ Save | Build | Discard ], at the
+// right, on every page of the project; as tall as the top bar, at the foot of the window at any width,
+// with nothing overlapping. A section with its own editor saves its own changes there (SectionActions);
+// the others have the model draft's (ModelActions: model-footer.spec.ts). A small fake Gears server
+// answers here.
 
 const at = '2026-12-28T10:00:00Z'
 const catalog = readFileSync(new URL('../src/kitchen-sink/catalog.json', import.meta.url), 'utf8')
@@ -40,6 +41,8 @@ async function serve(page: Page, role = 'Owner', name = 'Field Desk') {
     if (/\/(workflows|pipelines)$/.test(path) && !path.includes('automation-groups'))
       return json(route, { commit: 'abc', pipelines: [{ name: 'Remind', description: null, nodes: 1, connections: 0, workers: ['default'] }], unreadable: [] })
     if (/\/(workflows|pipelines)\/Remind$/.test(path)) return json(route, { commit: 'abc', pipeline: automation, issues: [] })
+    if (path === '/api/projects/p1/file-categories') return json(route, { commit: 'abc', categories: [], reserved: [], fileTypes: [] })
+    if (path === '/api/projects/p1/api-builder') return json(route, { commit: 'abc', documentation: false, endpoints: [] })
     if (path === '/api/projects/p1/nodes') return json(route, { commit: 'abc', described: true, since: null, builtAt: null, nodeTypes: [], pipelines: [], unreadable: [] })
     if (path.includes('/automation-groups/')) return json(route, { groups: [] })
     if (path === '/api/converters/options') return json(route, { cultures: [], numberStyles: [], dateStyles: [] })
@@ -60,7 +63,7 @@ async function serve(page: Page, role = 'Owner', name = 'Field Desk') {
 }
 
 // Every section that saves, by menu.
-const saving = { 'Schema Builder': ['model', 'datasets', 'converters'], 'App Builder': ['theme', 'navigation', 'pages', 'modules'], Automation: ['pipelines', 'workflows'] }
+const saving = { 'Schema Builder': ['model', 'datasets', 'converters'], 'File Storage and Api Builder': ['file-categories', 'api-endpoints'], 'App Builder': ['theme', 'navigation', 'pages', 'modules'], Automation: ['pipelines', 'workflows'] }
 const footer = (page: Page) => page.locator('[data-slot=page-footer]')
 // The Studio's own: the Theme Designer's preview has one too.
 const bar = (page: Page) => page.locator('[data-slot=sidebar-inset] > header').first()
@@ -107,19 +110,65 @@ for (const [width, height] of [[1440, 900], [900, 900], [390, 844], [360, 640]] 
   })
 }
 
-test('A section with nothing to save has no footer bar, nor has someone who can\'t edit', async ({ page }) => {
+// The pages with nothing of their own to save.
+const others = {
+  'the first': ['', 'data', 'sources', 'sources?new=1', 'code', 'storage', 'storages', 'files', 'app-docs', 'api-keys', 'api-docs', 'webhooks'],
+  'the rest': ['schedules', 'runs', 'environments', 'database', 'history', 'members', 'vault', 'mail', 'repository', 'settings', 'connectors']
+}
+for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const [which, sections] of Object.entries(others)) {
+  test(`At ${width} wide, the pages without an editor have the bar too, for the model (${which})`, async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width, height })
+    await serve(page)
+    await page.goto('/projects/p1')
+    await expect(footer(page)).toBeVisible()
+    for (const section of sections) {
+      // Within the app, as its menu goes: a load of the whole Studio each time is slow.
+      await page.evaluate(to => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate', { state: null })) }, `/projects/p1${section && '/'}${section}`)
+      await expect(footer(page).getByRole('group', { name: 'Save, build or discard' }), section).toBeVisible()
+      await expect(footer(page).getByRole('button', { name: 'Save', exact: true }), section).toBeDisabled()
+      await page.waitForTimeout(300)
+      // At the foot of the window, wherever the page is scrolled to.
+      for (const to of [0, 100_000]) {
+        await page.evaluate(y => window.scrollTo(0, y), to)
+        const [f, h] = [(await footer(page).boundingBox())!, (await bar(page).boundingBox())!]
+        expect(Math.abs(f.y + f.height - height), `${section}: at the foot of the window`).toBeLessThanOrEqual(1)
+        expect(Math.abs(f.height - h.height), `${section}: as tall as the top bar`).toBeLessThanOrEqual(1)
+      }
+      expect(await crowded(footer(page)), `${section}: footer`).toEqual([])
+      await page.screenshot({ path: test.info().outputPath(`${section.replace('?', '-') || 'dashboard'}-${width}.png`) })
+    }
+  })
+}
+
+test('A wizard\'s steps scroll under the top bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 })
   await serve(page)
-  for (const section of ['data', 'sources', 'code']) {
-    await page.goto(`/projects/p1/${section}`)
-    await expect(page.locator('#project-actions')).toBeAttached()
-    await expect(page.getByRole('complementary').first()).toBeVisible()
-    await expect(footer(page), section).toBeHidden()
-  }
-  await page.unrouteAll()
+  await page.goto('/projects/p1/sources?new=1')
+  const step = page.locator('[aria-current=step]')
+  await expect(step).toBeVisible()
+  // The first step's circle, scrolled to the middle of the top bar.
+  await step.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 10))
+  const [s, b] = [(await step.boundingBox())!, (await bar(page).boundingBox())!]
+  expect(s.y).toBeLessThan(b.y + b.height)
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('header'), [s.x + s.width / 2, s.y + s.height / 2])).toBe(true)
+})
+
+test('On the dashboard, Ask AI\'s round button is above the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await serve(page)
+  await page.goto('/projects/p1')
+  const [ask, f] = [(await page.getByTestId('dashboard-ai-button').boundingBox())!, (await footer(page).boundingBox())!]
+  expect(ask.y + ask.height).toBeLessThan(f.y)
+})
+
+test('Someone who can\'t change the project has no footer bar', async ({ page }) => {
   await serve(page, 'Viewer')
-  await page.goto('/projects/p1/converters')
-  await expect(page.getByRole('complementary', { name: 'Converters', exact: true })).toBeVisible()
-  await expect(footer(page)).toBeHidden()
+  for (const section of ['converters', 'sources', 'members']) {
+    await page.goto(`/projects/p1/${section}`)
+    await expect(bar(page).getByRole('link', { name: 'Field Desk' })).toBeVisible()
+    await expect(footer(page), section).toHaveCount(0)
+  }
 })
 
 test('A long project name keeps to the top bar on a phone', async ({ page }) => {

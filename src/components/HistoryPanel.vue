@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorText, formatDate, type BuildRun, type Commit, type EnvironmentRunEventInfo } from '../api'
+import { useModelSave } from '../modelSave'
 import { environmentName, session } from '../session'
 import BuildLog from './BuildLog.vue'
 import { Alert, AlertTitle, Card, CardContent, CardDescription, CardHeader, CardTitle, Icon, InputGroup, InputGroupAddon, InputGroupInput, PanelList, SectionLayout, type PanelListItem } from '@ternarytech-io/gears-ui'
@@ -69,6 +70,9 @@ async function load() {
     timer = setTimeout(load, 3000)
 }
 onMounted(load)
+// Saved from the footer bar: its commit and run show.
+const { state: modelSave } = useModelSave(props.projectId)
+watch([() => modelSave.saved, () => modelSave.running], () => { clearTimeout(timer); void load() })
 onBeforeUnmount(() => { unmounted = true; clearTimeout(timer) })
 
 // A run that was going has ended: refresh the list (and the project, for its new commit).

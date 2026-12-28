@@ -14,6 +14,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, 
 import { api, errorText, type ApiDocs, type ApiEndpoint, type ApiModelKind } from '../api'
 import { environmentName, session } from '../session'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import DraftNotice from './DraftNotice.vue'
 import { draftKey, useEditorDraft } from '../editorDraft'
 import { projectSaved } from '../projectBuild'
@@ -180,6 +181,9 @@ const columns: TableColumn<ApiEndpoint>[] = [
 
 <template>
   <div class="flex flex-col gap-4">
+    <SectionActions v-if="canEdit" :status="ready ? (dirty.length ? `${dirty.length} unsaved ${dirty.length === 1 ? 'change' : 'changes'}` : 'Saved') : undefined">
+      <SaveBuildGroup :project-id="projectId" :dirty="dirty.length > 0" :busy="saving" @save="save" @discard="discard" />
+    </SectionActions>
     <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
     <DraftNotice :draft="draft" what="the API's endpoints" @discard="discard" />
 
@@ -211,9 +215,6 @@ const columns: TableColumn<ApiEndpoint>[] = [
         <span class="text-sm text-muted-foreground">
           {{ included.toLocaleString() }} of {{ inSource.length.toLocaleString() }} {{ inSource.length === 1 ? 'model' : 'models' }} in the API
         </span>
-        <span class="ms-auto" />
-        <SaveBuildGroup v-if="canEdit" :project-id="projectId" :dirty="dirty.length > 0" :busy="saving"
-          :save-label="dirty.length ? `Save ${dirty.length} ${dirty.length === 1 ? 'change' : 'changes'}` : 'Save'" @save="save" @discard="discard" />
       </div>
       <div class="overflow-x-auto">
         <DataTable :rows="shown" :columns="columns" row-key="model" :loading="loading"

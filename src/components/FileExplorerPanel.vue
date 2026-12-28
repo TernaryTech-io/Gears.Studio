@@ -228,5 +228,5 @@ const title = computed(() => `${environmentName(session.environment)}'s files`)
 </template>
 
 <style scoped>
-.file-explorer-page { height: calc(100vh - 13rem); min-height: 28rem; }
+.file-explorer-page { height: calc(100vh - 13rem - var(--page-footer, 0px)); min-height: 28rem; }
 </style>

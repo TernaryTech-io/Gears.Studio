@@ -17,7 +17,7 @@ import {
 import { completeFilter } from '../filters'
 import { environmentName, session } from '../session'
 import { projectDatabase, sourceIcon, sourceLabel, staleReasons } from '../dataSources'
-import { currentDocument } from '../modelDraft'
+import { currentDocument, draftVersion } from '../modelDraft'
 import FilterGroupEditor from './FilterGroupEditor.vue'
 import JoinEditor from './JoinEditor.vue'
 import QueryResults from './QueryResults.vue'
@@ -38,7 +38,7 @@ const props = defineProps<{ projectId: string }>()
 // connection, with its models as last saved.
 const dataSource = ref(projectDatabase)
 const document = ref<ModelDocument | null>(null)
-onMounted(async () => { try { document.value = (await currentDocument(props.projectId)).current } catch { /* the select lists the Project Database */ } })
+watch(() => draftVersion(props.projectId), async () => { try { document.value = (await currentDocument(props.projectId)).current } catch { /* the select lists the Project Database */ } }, { immediate: true })
 const external = computed(() => dataSource.value !== projectDatabase)
 const dataSourceItems = computed(() => [
   { value: projectDatabase, label: 'Project Database', icon: 'database' },

@@ -237,13 +237,15 @@ test('Ask AI is a round button that opens a sheet; the thread starts by the fiel
   })
   await page.goto('/projects/p1')
 
-  // 52px, round, at the foot of the screen on the right.
+  // 52px, round, on the right, just above the footer bar.
   const button = page.getByRole('button', { name: 'Ask AI' })
   const box = (await button.boundingBox())!
   expect([Math.round(box.width), Math.round(box.height)]).toEqual([52, 52])
   const viewport = page.viewportSize()!
   expect(viewport.width - (box.x + box.width)).toBeLessThan(40)
-  expect(viewport.height - (box.y + box.height)).toBeLessThan(40)
+  const bar = (await page.locator('[data-slot=page-footer]').boundingBox())!
+  expect(bar.y - (box.y + box.height)).toBeGreaterThan(0)
+  expect(bar.y - (box.y + box.height)).toBeLessThan(40)
 
   await button.click()
   const sheet = page.getByRole('dialog', { name: 'Ask AI' })

@@ -37,7 +37,8 @@ import {
   defaultCsvSettings, defaultSecret, defaultXlsxSettings, draftModel, isDocumentProvider, isSecretName, previewBytes, providerLabels, secretDescription, settingsDescription, sourceIcon, sourceInterface, sourceLabel,
   textProperty, uniqueName
 } from '../dataSources'
-import { changeDraft, currentDocument } from '../modelDraft'
+import { changeDraft, currentDocument, draftVersion } from '../modelDraft'
+import { useModelSave } from '../modelSave'
 import { environmentName, session } from '../session'
 import type { StepItem } from '../steps'
 import type { TabItem } from '../tabs'
@@ -79,7 +80,9 @@ async function load() {
   }
 }
 onMounted(load)
-watch(() => session.environment, load)
+// Saved or discarded from the footer bar, or changed in another tab.
+const { state: modelSave } = useModelSave(props.projectId)
+watch([() => session.environment, () => draftVersion(props.projectId), () => modelSave.saved], load)
 async function loadSecrets() {
   if (!current.value?.dataSources.some(s => s.kind === 'Database')) return
   const vault = await api.vault(props.projectId, session.environment)
@@ -144,7 +147,6 @@ function loaded(load: DataSourceLoad[]) {
   const source = selected.value?.source.name
   loads.value = [...loads.value.filter(l => l.source !== source), ...load]
 }
-const unsaved = computed(() => rows.value.some(r => !r.saved) || (saved.value?.dataSources.length ?? 0) > rows.value.length)
 
 const csvAccept = '.csv,.tsv,.txt,text/csv,text/plain'
 const xlsxAccept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -182,7 +184,7 @@ async function remove(row: Row) {
   const kept = row.source.kind === 'Database'
     ? `the database isn't touched, and its connection ${row.source.database?.connector ? 'settings stay' : 'string stays'} in each environment's Vault (${row.source.database?.secret}).`
     : 'files stay in each environment\'s database.'
-  if (!confirm(`Remove ${row.source.name} and its models from the draft? Saving in Models removes them from the project; ${kept}`)) return
+  if (!confirm(`Remove ${row.source.name} and its models from the draft? Saving removes them from the project; ${kept}`)) return
   await changeDraft(props.projectId, document => {
     document.dataSources = document.dataSources.filter(s => s.name !== row.source.name)
     document.models = document.models.filter(m => m.source !== row.source.name)
@@ -437,7 +439,7 @@ async function finishDatabase() {
     await changeDraft(props.projectId, document => { document.dataSources.push(source) })
     toast.add({
       title: `${source.name} is in the Models draft.`, color: 'success', icon: 'database-share',
-      description: `Its connection ${throughKind.value ? 'settings are' : 'string is'} in ${environmentName(session.environment)}'s Vault. Save in Models to add it to the project.`
+      description: `Its connection ${throughKind.value ? 'settings are' : 'string is'} in ${environmentName(session.environment)}'s Vault. Save to add it to the project.`
     })
     await load()
     // Straight on to its tables.
@@ -521,8 +523,6 @@ async function finish() {
     </template>
 
     <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
-    <Alert variant="info" v-if="unsaved" class="shrink-0"><Icon name="info-circle" /><AlertTitle>Some changes to data sources aren't saved yet.</AlertTitle><AlertDescription>They're in the Models draft: save and build there to add them to the project.</AlertDescription>
-      <AlertAction><Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${projectId}/model`"><Icon name="triangle-square-circle" />Open Models</RouterLink></Button></AlertAction></Alert>
 
     <section v-if="listed && current" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10">
       <EmptyState v-if="!selected" icon="plug-connected" title="No data sources yet" class="mx-auto flex-none"

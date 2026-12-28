@@ -25,7 +25,9 @@ import GroupsPanel from '../components/GroupsPanel.vue'
 import GroupRolesPanel from '../components/GroupRolesPanel.vue'
 import AppGrantsPanel from '../components/AppGrantsPanel.vue'
 import HistoryPanel from '../components/HistoryPanel.vue'
+import ModelActions from '../components/ModelActions.vue'
 import ModelDesigner from '../components/ModelDesigner.vue'
+import ModelSaveDialogs from '../components/ModelSaveDialogs.vue'
 import ProjectDashboard from '../components/dashboard/ProjectDashboard.vue'
 import NavigationBuilder from '../components/NavigationBuilder.vue'
 import PageBuilder from '../components/PageBuilder.vue'
@@ -180,9 +182,14 @@ async function destroy() {
     <template #actions>
       <Button v-if="session.hasApplication" variant="outline" as="a" :href="launchHref" target="_blank"><Icon name="external-link" /><span class="max-sm:sr-only">Launch</span></Button>
     </template>
-    <!-- The work sections put their actions here (SectionActions): their status, save and build. -->
-    <template v-if="workspace" #footer>
-      <div id="project-actions" class="flex min-w-0 items-center justify-end gap-2" />
+    <!-- On every page, for those who can save. The sections with their own editor put their actions here
+         (SectionActions: their status, save and build); the others have the model draft's. -->
+    <template v-if="!project || isBuilder" #footer>
+      <div id="project-actions" class="flex min-w-0 items-center justify-end gap-2 empty:hidden" />
+      <template v-if="project">
+        <ModelActions v-if="!current.editor" :key="`actions-${id}`" :project-id="id" @built="load" />
+        <ModelSaveDialogs :key="`save-${id}`" :project-id="id" />
+      </template>
     </template>
 
     <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>

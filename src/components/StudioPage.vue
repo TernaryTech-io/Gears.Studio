@@ -2,7 +2,8 @@
 // A Studio page: its title and body, and its `actions`, which go in the frame's top bar (App.vue's
 // #studio-page-actions). `fill` pages take the whole height and scroll inside instead; `flush`
 // pages (project work sections) also drop the title and padding, since they bring their own panel.
-// A flush page can have a `footer`: a bar under it as tall as the top bar, which stays in view.
+// A page can have a `footer`: a bar at the foot of the window, as tall as the top bar, which stays in
+// view while the page scrolls (its height is --page-footer, for what else sits at the foot).
 //
 // Pages use the frame's whole width, lined up with the top bar's breadcrumbs.
 //
@@ -69,13 +70,12 @@ const sides = computed(() => !!(slots.nav || slots.aside))
     <div v-if="!flush" :class="['flex flex-col gap-4', { 'min-h-0 flex-1': fill }]">
       <slot />
     </div>
-    <template v-else>
-      <div class="flex min-h-0 flex-1 flex-col overflow-auto"><slot /></div>
-      <!-- As tall as AppShell's top bar, folded sidebar or not; hidden while what's in it is empty. -->
-      <footer v-if="$slots.footer" data-slot="page-footer"
-        class="flex h-16 shrink-0 items-center justify-end gap-2 px-4 transition-[height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 has-[>:only-child:empty]:hidden print:hidden">
-        <slot name="footer" />
-      </footer>
-    </template>
+    <div v-else class="flex min-h-0 flex-1 flex-col overflow-auto"><slot /></div>
   </Page>
+
+  <!-- AppShell's top bar, at the foot: as tall, folded sidebar or not. -->
+  <footer v-if="$slots.footer" data-slot="page-footer"
+    class="sticky bottom-0 z-10 mt-auto flex h-16 shrink-0 items-center justify-end gap-2 bg-background/80 px-4 backdrop-blur transition-[height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 print:hidden">
+    <slot name="footer" />
+  </footer>
 </template>

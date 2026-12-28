@@ -4,10 +4,11 @@
 // changed is saved as one change, marked as the AI's. Nothing is built until the builder builds.
 // The conversation is the Model Builder's Ask AI one: it carries on there. Like the Model Builder,
 // it waits while Models has unsaved changes (a draft in this browser).
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorText, type AiChatMessage } from '../../api'
-import { readDraft } from '../../modelDraft'
+import { draftVersion, readDraft } from '../../modelDraft'
+import { projectSaved } from '../../projectBuild'
 import AiChatSheet from '../ai/AiChatSheet.vue'
 import AiReply from '../ai/AiReply.vue'
 import { applyEvent, replyEntry, userEntry, type AiEntry } from '../ai/aiEntries'
@@ -30,18 +31,14 @@ const running = ref(false)
 let stop: AbortController | null = null
 const modelsHref = computed(() => router.resolve({ name: 'project', params: { id: props.projectId, section: 'model' } }).href)
 
-// Unsaved changes in Models (another tab may make or clear them, so it's read again on focus).
-const hasDraft = ref(false)
-const checkDraft = () => { hasDraft.value = !!readDraft(props.projectId) }
-onMounted(() => { checkDraft(); window.addEventListener('focus', checkDraft) })
-onBeforeUnmount(() => window.removeEventListener('focus', checkDraft))
+// Unsaved changes in Models: the footer bar saves or discards them (another tab may too).
+const hasDraft = computed(() => draftVersion(props.projectId) >= 0 && !!readDraft(props.projectId))
 const blocked = computed(() => hasDraft.value ? 'Models has unsaved changes: save or discard them first, since the AI works on what\'s saved.' : null)
 
 const examples = ['Add a Customer with a name, an email and a phone', 'Give Job a status: open, scheduled or done', 'What models does this project have?']
 
 async function send(text = draft.value) {
   const message = text.trim()
-  checkDraft()
   if (!message || running.value || blocked.value) return
   const history: AiChatMessage[] = entries.value.filter(e => e.text.trim()).map(e => ({ role: e.role, text: e.text }))
   entries.value.push(userEntry(message))
@@ -54,7 +51,10 @@ async function send(text = draft.value) {
   try {
     await api.aiChat(props.projectId, { place: 'model-builder', history, message, context: null }, event => {
       applyEvent(entry, event)
-      if (event.type === 'saved' && event.commit) emit('saved', event.commit)
+      if (event.type === 'saved' && event.commit) {
+        emit('saved', event.commit)
+        void projectSaved(props.projectId)
+      }
     }, stop.signal)
   } catch (e) {
     entry.error = e instanceof DOMException && e.name === 'AbortError' ? 'Stopped. Nothing was saved.' : errorText(e, 'The AI couldn\'t be reached.')

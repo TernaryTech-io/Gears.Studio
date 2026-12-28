@@ -45,7 +45,7 @@ function keydown(event: KeyboardEvent) {
 
 <template>
   <!-- 52px whatever the density (3.25rem, not the spacing scale), its icon 20px. -->
-  <Button class="fixed right-6 bottom-6 z-40 size-[3.25rem] rounded-full shadow-lg" aria-label="Ask AI" data-testid="dashboard-ai-button" @click="open = true">
+  <Button class="fixed right-6 bottom-[calc(var(--page-footer,0px)+1.5rem)] z-40 size-[3.25rem] rounded-full shadow-lg" aria-label="Ask AI" data-testid="dashboard-ai-button" @click="open = true">
     <Icon name="sparkles" class="size-[1.25rem]" />
   </Button>
 

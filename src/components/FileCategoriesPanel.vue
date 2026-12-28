@@ -10,9 +10,10 @@
 // reserved ones share a tab, and access has its own; ?tab=access opens it.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, FormField, Icon, Input, useToast } from '@ternarytech-io/gears-ui'
+import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, FormField, Icon, Input, useToast } from '@ternarytech-io/gears-ui'
 import { api, ApiError, errorText, type CategoryGrants, type FileCategory, type FileGrantsState, type ModelIssue, type ReservedFileCategory } from '../api'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import FileGrantsDialog from './FileGrantsDialog.vue'
 import { environmentName, session } from '../session'
 import { projectSaved } from '../projectBuild'
@@ -142,6 +143,9 @@ function remove(index: number) {
 
 <template>
   <div class="flex flex-col gap-4">
+    <SectionActions v-if="canEdit" :status="loading ? undefined : dirty ? 'Unsaved changes' : 'Saved'">
+      <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving" @save="save" @discard="discard" />
+    </SectionActions>
     <TabBar v-model="tab" :items="tabs" />
     <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
 
@@ -155,7 +159,6 @@ function remove(index: number) {
           <CardDescription>
             {{ rows.length.toLocaleString() }} {{ rows.length === 1 ? 'category' : 'categories' }} of the project's own. File type models choose theirs in the Models.
           </CardDescription>
-          <CardAction v-if="canEdit"><SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving" @save="save" @discard="discard" /></CardAction>
         </CardHeader>
 
         <SkeletonLines v-if="loading" :lines="4" class="p-4" />

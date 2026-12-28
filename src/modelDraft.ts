@@ -1,11 +1,19 @@
 // The Model Builder's draft: unsaved edits to a project's model document, kept in the browser
 // (across tabs and reloads) until they're saved and built. Other pages add to it too, such as the
 // External Data Sources wizard, which drafts a data source and its model there.
+import { reactive } from 'vue'
 import { api, type ModelDocument, type RecordModel } from './api'
 
 export interface Draft { baseCommit: string | null; document: ModelDocument; at: string }
 
-export const draftKey = (projectId: string) => `gears.model-draft.${projectId}`
+const prefix = 'gears.model-draft.'
+export const draftKey = (projectId: string) => `${prefix}${projectId}`
+
+const versions = reactive<Record<string, number>>({})
+/** Goes up each time the project's draft changes, here or in another tab: watch it to read the draft again. */
+export const draftVersion = (projectId: string) => versions[projectId] ?? 0
+const changed = (projectId: string) => { versions[projectId] = (versions[projectId] ?? 0) + 1 }
+if (typeof window !== 'undefined') window.addEventListener('storage', e => { if (e.key?.startsWith(prefix)) changed(e.key.slice(prefix.length)) })
 
 /** The stored draft, if any; drafts from before categories were removed list their models under categories. */
 export function readDraft(projectId: string): Draft | null {
@@ -23,6 +31,13 @@ export function writeDraft(projectId: string, baseCommit: string | null, documen
   try {
     localStorage.setItem(draftKey(projectId), JSON.stringify({ baseCommit, document, at: new Date().toISOString() }))
   } catch { /* storage unavailable: the draft lives only in memory */ }
+  changed(projectId)
+}
+
+export function clearDraft(projectId: string) {
+  if (localStorage.getItem(draftKey(projectId)) === null) return
+  localStorage.removeItem(draftKey(projectId))
+  changed(projectId)
 }
 
 /** Fills what older drafts and documents don't have. */

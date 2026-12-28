@@ -69,9 +69,9 @@ test('File Categories: the categories and the reserved ones on one tab, access o
   // The centered column: at most 56rem (896px) wide, in the middle of a wide window.
   expect((await list.boundingBox())!.width).toBeLessThanOrEqual(900)
 
-  // Saving still works from the card's header.
+  // Saved from the footer bar.
   await list.getByRole('textbox', { name: 'Description' }).fill('Hiring and training')
-  await list.getByRole('button', { name: 'Save' }).click()
+  await page.locator('[data-slot=page-footer]').getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => saved.length).toBe(1)
   expect((saved[0] as { categories: { description: string }[] }).categories[0]!.description).toBe('Hiring and training')
 

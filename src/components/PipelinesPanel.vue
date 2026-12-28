@@ -873,9 +873,9 @@ async function packageAdded() {
 
 <template>
   <!-- Build is the project's: shown with nothing open too -->
-  <SectionActions v-if="!readOnly && canEdit" :status="pipeline ? (dirty ? 'Unsaved changes' : 'Saved') : undefined">
-    <Button v-if="isWorkflow && aiStatus?.available" variant="outline" size="sm" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
-    <SaveBuildGroup :project-id="projectId" :dirty="!!pipeline && dirty" :busy="busy" @save="save" @discard="discard" />
+  <SectionActions v-if="canEdit" :status="readOnly ? 'Read-only here' : pipeline ? (dirty ? 'Unsaved changes' : 'Saved') : undefined">
+    <Button v-if="isWorkflow && aiStatus?.available && !readOnly" variant="outline" size="sm" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
+    <SaveBuildGroup :project-id="projectId" :dirty="!!pipeline && dirty" :busy="busy" :can-edit="!readOnly" @save="save" @discard="discard" />
   </SectionActions>
 
   <ExportPieceModal v-if="savedName" v-model:open="exportOpen" :project-id="projectId" :items="[{ kind: isWorkflow ? 'workflow' : 'pipeline', name: savedName }]" />

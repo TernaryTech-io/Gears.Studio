@@ -79,10 +79,13 @@ const riskVariant = { Safe: 'success', Risky: 'warning', Destructive: 'destructi
       <Button variant="outline" size="sm" :disabled="!dirty || busy || !canEdit" @click="emit('discard')"><Icon name="arrow-back-up" />Discard</Button>
     </ButtonGroup>
   </div>
-  <Alert v-if="error" variant="destructive" class="fixed right-4 bottom-20 z-[60] max-w-md shadow-lg">
-    <Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle>
-    <AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction>
-  </Alert>
+  <!-- Above the footer bar the buttons are in, at the page's end so the bar doesn't clip it. -->
+  <Teleport to="body">
+    <Alert v-if="error" variant="destructive" class="fixed right-4 bottom-[calc(var(--page-footer,0px)+0.5rem)] z-[60] w-auto max-w-md shadow-lg">
+      <Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle>
+      <AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction>
+    </Alert>
+  </Teleport>
 
   <!-- Saved changes that affect existing data are confirmed before the database changes -->
   <Dialog v-model:open="confirmOpen">

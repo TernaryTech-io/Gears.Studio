@@ -7,6 +7,8 @@ export interface ProjectSection {
   icon: string
   /** Work sections fill the page and bring their own panel; the others are regular pages. */
   workspace?: boolean
+  /** It saves its own changes: its actions are in the footer bar (SectionActions), in place of the model draft's. */
+  editor?: boolean
   /** Laid out again in StudioPage's centered layout (a column in the middle, the default tabs). */
   centered?: boolean
   description?: string
@@ -27,11 +29,11 @@ export const sectionGroups: SectionGroup[] = [
   {
     id: 'schema', label: 'Schema Builder', icon: 'triangle-square-circle',
     sections: [
-      { id: 'model', label: 'Data Models', icon: 'triangle-square-circle', workspace: true },
-      { id: 'datasets', label: 'Datasets', icon: 'list-details', workspace: true },
+      { id: 'model', label: 'Data Models', icon: 'triangle-square-circle', workspace: true, editor: true },
+      { id: 'datasets', label: 'Datasets', icon: 'list-details', workspace: true, editor: true },
       { id: 'data', label: 'Queries', icon: 'table', workspace: true },
       {
-        id: 'converters', label: 'Converters', icon: 'transform', workspace: true,
+        id: 'converters', label: 'Converters', icon: 'transform', workspace: true, editor: true,
         description: "Converters turn incoming values into a property's type, such as '1.234,50 €' into a decimal. Built here, then used on a property's Conversions tab. Saved with the project's files, so they're promoted like them."
       },
       {
@@ -49,7 +51,7 @@ export const sectionGroups: SectionGroup[] = [
         description: 'Summary of the storage usage for the project.'
       },
       {
-        id: 'file-categories', label: 'File Categories', icon: 'category', centered: true,
+        id: 'file-categories', label: 'File Categories', icon: 'category', centered: true, editor: true,
         description: "Every file type is in one category, and access to files is given by category. Make the categories here; each file type model chooses its own in the Models. Saved with the project's files, so they're promoted like them."
       },
       {
@@ -65,11 +67,11 @@ export const sectionGroups: SectionGroup[] = [
   {
     id: 'app', label: 'App Builder', icon: 'app-window', application: true,
     sections: [
-      { id: 'theme', label: 'Theme Designer', icon: 'palette', workspace: true },
-      { id: 'navigation', label: 'Navigation Builder', icon: 'list-tree', workspace: true },
-      { id: 'pages', label: 'Page Builder', icon: 'layout-dashboard', workspace: true },
+      { id: 'theme', label: 'Theme Designer', icon: 'palette', workspace: true, editor: true },
+      { id: 'navigation', label: 'Navigation Builder', icon: 'list-tree', workspace: true, editor: true },
+      { id: 'pages', label: 'Page Builder', icon: 'layout-dashboard', workspace: true, editor: true },
       {
-        id: 'modules', label: 'Module Builder', icon: 'components', workspace: true,
+        id: 'modules', label: 'Module Builder', icon: 'components', workspace: true, editor: true,
         description: 'Reusable modules to place on pages.'
       },
       { id: 'app-docs', label: 'Documentation', icon: 'book', workspace: true }
@@ -79,7 +81,7 @@ export const sectionGroups: SectionGroup[] = [
     id: 'api', label: 'Api Builder', icon: 'api',
     sections: [
       {
-        id: 'api-endpoints', label: 'Api Endpoints', icon: 'route',
+        id: 'api-endpoints', label: 'Api Endpoints', icon: 'route', editor: true,
         description: 'Which models the app\'s API offers to service and user keys, and what they may do with each. The app\'s own pages aren\'t limited by these. Saved with the project\'s files, so they\'re promoted like them.'
       },
       {
@@ -103,8 +105,8 @@ export const sectionGroups: SectionGroup[] = [
   {
     id: 'automation', label: 'Automation', icon: 'route-2',
     sections: [
-      { id: 'pipelines', label: 'Pipelines', icon: 'route-2', workspace: true },
-      { id: 'workflows', label: 'Workflows', icon: 'git-merge', workspace: true },
+      { id: 'pipelines', label: 'Pipelines', icon: 'route-2', workspace: true, editor: true },
+      { id: 'workflows', label: 'Workflows', icon: 'git-merge', workspace: true, editor: true },
       {
         id: 'schedules', label: 'Schedules', icon: 'clock',
         description: "The Schedule triggers of the environment selected in the top bar's pipelines and workflows: when they fire next, how they went, and whether they fire there."
