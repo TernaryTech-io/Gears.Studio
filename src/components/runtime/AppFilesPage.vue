@@ -58,7 +58,7 @@ function open(item: ExplorerItem, at: ExplorerLocation) {
 
 <template>
   <EmptyState v-if="!running" icon="player-pause" :title="`The app isn't running in ${environmentName}.`"
-    description="Files are read through the running app. A Builder starts it from the Environment section." />
+    description="Files are read through the running app. A Builder starts it on the Environments page." />
   <div v-else-if="provider" class="app-files">
     <FileExplorer :key="`${environment}-${address}-${reload}`" v-model:location="location" v-model:selection="selection" :provider="provider" :menu="menu"
       :storage-key="`app-files-${projectId}`" :label="title" @open="open">

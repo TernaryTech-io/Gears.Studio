@@ -243,6 +243,8 @@ async function test() {
 
 <style scoped>
 .connection-details { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.5rem 1rem; }
+/* A phone hasn't the width for both, and a file's path is long: the value goes under its label. */
+@media (max-width: 40rem) { .connection-details { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; } }
 .connection-string {
   padding: 0.5rem 0.75rem;
   font-family: var(--font-mono);

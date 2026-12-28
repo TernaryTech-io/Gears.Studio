@@ -34,7 +34,7 @@ const isDevelopment = computed(() => {
         <Badge v-if="behind !== null" :variant="behind ? 'warning' : 'success'">{{ behind ? `${behind} behind` : 'Up to date' }}</Badge>
       </template>
       <Button v-else as-child variant="ghost" size="sm">
-        <RouterLink :to="`/projects/${projectId}/${isDevelopment ? 'history' : 'environments'}`"><Icon name="arrow-right" />{{ isDevelopment ? 'History' : 'Releases' }}</RouterLink>
+        <RouterLink :to="`/projects/${projectId}/${isDevelopment ? 'history' : 'environments?tab=releases'}`"><Icon name="arrow-right" />{{ isDevelopment ? 'History' : 'Releases' }}</RouterLink>
       </Button>
     </CardAction>
   </CardHeader><CardContent>

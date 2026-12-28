@@ -91,7 +91,7 @@ export const sectionGroups: SectionGroup[] = [
       {
         id: 'api-docs', label: 'Documentation', icon: 'file-description',
         description: 'The API documentation of the environment selected in the top bar: what its Api Keys may do, to read, share or download as OpenAPI. Members read it here; once it\'s published, anyone with its address can.'
-      },
+      }/*,
       {
         id: 'webhooks', label: 'Web Hooks', icon: 'webhook',
         description: 'Calls to other services when records change.',
@@ -99,7 +99,7 @@ export const sectionGroups: SectionGroup[] = [
           'Call a URL when a model\'s records are created, updated or deleted',
           'Signed requests, retries and a delivery log'
         ]
-      }
+      }*/
     ]
   },
   {
@@ -130,9 +130,6 @@ export const sectionGroups: SectionGroup[] = [
   {
     id: 'environment', label: 'Environment', icon: 'stack-2',
     sections: [
-      { id: 'environments', label: 'Overview', icon: 'stack-2', workspace: true },
-      { id: 'database', label: 'Database', icon: 'database', description: 'The database of the environment selected in the top bar: its connection, and recreating it.' },
-      { id: 'history', label: 'History', icon: 'history', workspace: true },
       { id: 'members', label: 'Members', icon: 'users', description: 'Who works in this environment, and what their role lets them do.' },
       {
         id: 'vault', label: 'Vault', icon: 'lock',
@@ -146,17 +143,15 @@ export const sectionGroups: SectionGroup[] = [
         id: 'repository', label: 'Repository', icon: 'git-branch',
         description: 'A git repository the project\'s code is kept in.',
         planned: ['GitHub', 'GitLab', 'Gitea']
-      }
+      },
+      { id: 'history', label: 'History', icon: 'history', workspace: true }
     ]
   },
   {
     id: 'project', label: 'Project', icon: 'box',
     sections: [
-      { id: 'settings', label: 'Settings', icon: 'settings', description: 'The project\'s name, description and options.' },
-      {
-        id: 'connectors', label: 'Connectors', icon: 'plug',
-        description: 'What the environment selected in the top bar connects to: the connectors shipped with Gears, those installed for this Gears that the project uses, and the project\'s own, with what each provides.'
-      }
+      { id: 'environments', label: 'Environments', icon: 'stack-2', workspace: true },
+      { id: 'settings', label: 'Settings', icon: 'settings', centered: true, editor: true, description: 'The project\'s details and options, the files it shares, and its connectors.' }
     ]
   }
 ]
@@ -173,10 +168,13 @@ export const overviewSection: ProjectSection = {
 export const projectSections: ProjectSection[] = [overviewSection, ...sectionGroups.flatMap(g => g.sections)]
 
 // Earlier section ids, kept so old links still open. Event Triggers went when the workflows' Record
-// changed trigger covered it (Trigger-Models-Plan step 1).
-const renamed: Record<string, string> = { triggers: 'workflows' }
+// changed trigger covered it (Trigger-Models-Plan step 1); Connectors became a tab of Settings.
+const renamed: Record<string, { id: string; tab?: string }> = { triggers: { id: 'workflows' }, connectors: { id: 'settings', tab: 'connectors' } }
+
+/** The tab an earlier section became, when it's now part of another. */
+export const renamedTab = (id: string) => renamed[id]?.tab
 
 export function sectionOf(id: string | undefined): ProjectSection {
-  const key = id && (renamed[id] ?? id)
+  const key = id && (renamed[id]?.id ?? id)
   return projectSections.find(s => s.id === key) ?? projectSections[0]
 }

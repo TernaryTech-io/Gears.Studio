@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// An environment's search, on its Environment page (Search-Plan SR4): what answers a search there
+// An environment's search, on the Environments page's Search tab (Search-Plan SR4): what answers a search there
 // (the database, or the search engine once its indexes are built), the search pipeline and its last
 // run, the engine and how many documents each index holds, the changes waiting, and Rebuild, which
 // starts the pipeline's Rebuild trigger in the running Worker: everything goes to new indexes, which
@@ -136,4 +136,5 @@ async function rebuild() {
 
 <style scoped>
 .details { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.75rem 1rem; }
+@media (max-width: 40rem) { .details { grid-template-columns: 5.5rem minmax(0, 1fr); } }
 </style>

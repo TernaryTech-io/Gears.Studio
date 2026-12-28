@@ -114,7 +114,7 @@ for (const [width, height] of [[1440, 900], [900, 900], [390, 844], [360, 640]] 
 // The pages with nothing of their own to save.
 const others = {
   'the first': ['', 'data', 'sources', 'sources?new=1', 'code', 'storage', 'files', 'app-docs', 'api-keys', 'api-docs', 'webhooks'],
-  'the rest': ['schedules', 'runs', 'environments', 'database', 'history', 'members', 'vault', 'mail', 'repository', 'settings', 'connectors']
+  'the rest': ['schedules', 'runs', 'environments', 'database', 'history', 'members', 'vault', 'mail', 'repository', 'settings']
 }
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const [which, sections] of Object.entries(others)) {
   test(`At ${width} wide, the pages without an editor have the bar too, for the model (${which})`, async ({ page }) => {

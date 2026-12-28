@@ -4,7 +4,7 @@
 // their versions. Gears.Data is behind when the project pins an older one than this Gears ships
 // (Update, on Development). Saves not built are Development's (Build, or Models when they need
 // confirming); another environment is behind when Development has commits it hasn't been promoted
-// (Promote, on the Environment page). The app or a Worker is behind when it's wanted running and
+// (Promote, on the Environments page). The app or a Worker is behind when it's wanted running and
 // isn't on the environment's commit (Start or Restart). Fixes are for Builders; everyone sees the
 // flags.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'

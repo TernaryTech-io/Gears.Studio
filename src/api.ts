@@ -1696,7 +1696,7 @@ async function appRequest<T>(projectId: string, environment: EnvironmentSlug, pa
   try { data = text ? JSON.parse(text) : undefined } catch { data = undefined }
   if (!response.ok) {
     const message = response.status === 405 && path.endsWith('/query')
-      ? "This app's Gears.Data is older than the app runtime. A Builder can update it with Update database on the Environment Overview page."
+      ? "This app's Gears.Data is older than the app runtime. A Builder can update it with Update database on the Environments page."
       : data?.title ?? data?.detail ?? `The app answered ${response.status}.`
     const error = new ApiError(response.status, data?.error ?? 'error', message, data)
     if (['unauthorized', 'password_change_required'].includes(error.code)) hooks.onAuthError(error)
