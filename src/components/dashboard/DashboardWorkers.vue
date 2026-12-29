@@ -2,7 +2,7 @@
 // The dashboard's Workers card (Project-Dashboard-Plan step 3): how many of the environment's Workers
 // run, then a row per Worker with its status and commit, and play or stop for the ones Gears runs.
 // A Worker that runs elsewhere counts as running while it reports in. Adding and changing them stays
-// on the Environment page (WorkerCard), which the card links to. Shown only for projects with a Worker.
+// on the Environments page (WorkerCard), which the card links to. Shown only for projects with a Worker.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Alert, AlertAction, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardHeader, Icon, Spinner, useToast } from '@ternarytech-io/gears-ui'
 import { api, errorText, formatDate, type AppStatus, type BuildRun, type EnvironmentSlug, type WorkerInfo, type WorkerInstance } from '../../api'
@@ -80,7 +80,7 @@ async function stop(w: WorkerInstance) {
         <span class="text-muted-foreground text-sm">{{ summary }}</span>
       </div>
     <CardAction class="flex items-center gap-2">
-      <Button as-child variant="ghost" size="sm"><RouterLink :to="`/projects/${projectId}/environments`"><Icon name="settings" />Manage</RouterLink></Button>
+      <Button as-child variant="ghost" size="sm"><RouterLink :to="`/projects/${projectId}/environments?tab=workers`"><Icon name="settings" />Manage</RouterLink></Button>
     </CardAction></CardHeader><CardContent>
     <Alert variant="destructive" v-if="error" class="mb-4"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
     <p v-if="!instances.length" class="text-muted-foreground">No Workers in this environment.</p>

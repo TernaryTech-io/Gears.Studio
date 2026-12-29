@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The Environment section's Database page, for the environment selected in the top bar: its
+// An environment's database, on the Environments page's Database tab, for the environment selected: its
 // connection (Owners edit it), its result limit (the most rows a page's table reads at once, without
 // pages or for a download; Owners set it), and recreating it: dropping it, when it exists, and
 // creating it again, empty, with the schema of the environment's commit. More database controls will
@@ -14,6 +14,7 @@ import { session } from '../session'
 import NumberInput from './NumberInput.vue'
 
 const props = defineProps<{ project: Project }>()
+const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
 const env = ref<EnvironmentInfo | null>(null)
@@ -85,6 +86,7 @@ async function saveConnection() {
   try {
     env.value = await api.setConnection(props.project.id, session.environment, connection.value.trim() || null)
     editing.value = false
+    emit('changed')
     toast.add({ title: `Saved the ${name.value} database connection.`, color: 'success', icon: 'check' })
   } catch (e) {
     error.value = errorText(e, 'The connection could not be saved.')
@@ -114,13 +116,14 @@ async function finished(run: BuildRun) {
   running.value = false
   if (run.status === 'Succeeded') toast.add({ title: `Recreated the ${name.value} database.`, color: 'success', icon: 'database' })
   await load()
+  emit('changed')
 }
 </script>
 
 <template>
   <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
 
-  <Card><CardHeader><CardTitle>Connection</CardTitle><CardAction v-if="!editing" class="flex items-center gap-2">
+  <Card data-testid="database"><CardHeader><CardTitle>Connection</CardTitle><CardAction v-if="!editing" class="flex items-center gap-2">
       <CopyButton variant="ghost" icon-only size="icon-sm" v-if="env?.connectionString" :text="env.connectionString" />
       <Button v-if="isOwner" variant="outline" size="sm" type="button" @click="edit"><Icon name="pencil" />Edit</Button>
     </CardAction></CardHeader><CardContent>
@@ -155,7 +158,7 @@ async function finished(run: BuildRun) {
 
   <Card><CardHeader><CardTitle>Result limit</CardTitle></CardHeader><CardContent>
     <div class="flex flex-wrap items-start justify-between gap-4">
-      <div class="text-muted-foreground" style="max-width: 40rem">
+      <div class="min-w-0 max-w-[40rem] flex-1 basis-72 text-muted-foreground">
         The most rows a page's table reads at once: a table without pages, or a CSV download. Paging still reaches every row,
         a page at a time. 2,000 by default; at most 10,000.
         <div v-if="!isOwner" class="text-sm mt-2">Only Owners can change it.</div>
@@ -171,7 +174,7 @@ async function finished(run: BuildRun) {
 
   <Card><CardHeader><CardTitle>Recreate database</CardTitle></CardHeader><CardContent>
     <div class="flex flex-wrap items-start justify-between gap-4">
-      <div class="text-muted-foreground" style="max-width: 40rem">
+      <div class="min-w-0 max-w-[40rem] flex-1 basis-72 text-muted-foreground">
         Drops the {{ name }} database, if it exists, and creates it again, empty, with the schema of
         {{ isDevelopment ? 'the latest save' : 'the commit promoted to it' }}. Use it to create a database that doesn't exist yet, or to start
         over. Its app stops while this runs, and starts again after if it was running.
@@ -200,4 +203,5 @@ async function finished(run: BuildRun) {
 <style scoped>
 /* Labels and values, side by side. */
 .details { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.75rem 1rem; }
+@media (max-width: 40rem) { .details { grid-template-columns: 5.5rem minmax(0, 1fr); } }
 </style>

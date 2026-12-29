@@ -1,11 +1,13 @@
 <script setup lang="ts">
-// The Environment section's overview: the project's environments in promote order in the side
-// panel (Development first, then each one promoted from the one before), the one selected (in the
-// top bar or the panel) filling the work area: its app (start, stop, output; its version and its
-// address, /apps/{environment}/{stub}/, whose stub Owners name), its Worker (WorkerCard), database, releases and what
-// promoting would bring. Saves land on Development; Builders promote a commit to the next
-// environment, and start and stop the apps Gears runs for each. A release is numbered each time
-// an environment's database is brought to a commit: its newest is the environment's version.
+// Project › Environments: the project's environments in promote order in the side panel
+// (Development first, then each one promoted from the one before). The one selected (in the
+// project menu or the panel) fills the work area: what's deployed to it (its release, the newest
+// of its database's, and commit), then a tab for each part (`?tab=`): its database (DatabasePanel), its app
+// (start, stop; its address, /apps/{environment}/{stub}/, whose stub Owners name), its Workers
+// (WorkerCard), its search (SearchCard), and its releases, with what promoting would bring.
+// Saves land on Development; Builders promote a commit to the next environment, and start and
+// stop the apps Gears runs for each. A release is numbered each time an environment's database
+// is brought to a commit.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle, CopyButton, Icon, Input, SectionLayout, Spinner, Tooltip, TooltipContent, TooltipTrigger, useToast } from '@ternarytech-io/gears-ui'
@@ -13,14 +15,17 @@ import {
   api, errorText, formatDate,
   type AppInfo, type AppStatus, type AppStub, type EnvironmentInfo, type EnvironmentSlug, type Project, type PromotionPlan, type ReleaseInfo
 } from '../api'
-import AppLog from './AppLog.vue'
 import BuildLog from './BuildLog.vue'
+import DatabasePanel from './DatabasePanel.vue'
 import PromoteDialog from './PromoteDialog.vue'
 import SearchCard from './SearchCard.vue'
+import SectionColumn from './SectionColumn.vue'
+import TabBar from './TabBar.vue'
 import WorkerCard from './WorkerCard.vue'
 import { environmentIcon, selectEnvironment, session } from '../session'
 import { badgeVariant } from '../badge'
 import { panelList, panelListItem } from '../panel-list'
+import type { TabItem } from '../tabs'
 
 const props = defineProps<{ project: Project }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -36,7 +41,7 @@ const updateRun = ref<string | null>(null)
 const apps = ref<Partial<Record<EnvironmentSlug, AppInfo>>>({})
 const appRun = ref<{ kind: EnvironmentSlug; id: string } | null>(null)
 
-// The environment selected in the top bar; the side panel selects too. Old links with ?env= still
+// The environment selected in the project menu; the side panel selects too. Old links with ?env= still
 // select theirs.
 const selected = computed<EnvironmentSlug>(() => session.environment)
 const select = selectEnvironment
@@ -45,6 +50,19 @@ if (linked && session.environments.some(e => e.slug === linked)) {
   selectEnvironment(linked)
   router.replace({ query: { ...route.query, env: undefined } })
 }
+
+// The address keeps the tab, so a reload or a shared link opens it; another environment opens at the same one.
+const tabs: TabItem[] = [
+  { label: 'Database', value: 'database', icon: 'database' },
+  { label: 'App', value: 'app', icon: 'app-window' },
+  { label: 'Workers', value: 'workers', icon: 'server' },
+  { label: 'Search', value: 'search', icon: 'search' },
+  { label: 'Releases', value: 'releases', icon: 'rocket' }
+]
+const tab = computed({
+  get: () => tabs.find(t => t.value === route.query.tab)?.value ?? 'database',
+  set: value => { router.replace({ query: { ...route.query, tab: value === 'database' ? undefined : value } }) }
+})
 
 const canBuild = computed(() => ['Builder', 'Developer', 'Owner'].includes(props.project.role))
 const isOwner = computed(() => props.project.role === 'Owner')
@@ -74,7 +92,6 @@ onMounted(load)
 
 // ---- Releases: the selected environment's, newest first; the newest is its version ----
 const releases = ref<ReleaseInfo[]>([])
-const releasesShown = 10
 async function loadReleases() {
   try {
     releases.value = await api.releases(props.project.id, selected.value)
@@ -209,7 +226,7 @@ async function promoted() {
       </div>
     </template>
 
-    <div class="env-work">
+    <SectionColumn>
       <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
 
       <div class="flex flex-wrap items-start justify-between gap-4">
@@ -233,7 +250,33 @@ async function promoted() {
 
       <BuildLog v-if="isDevelopment && updateRun" :key="updateRun" :project-id="project.id" :run-id="updateRun" @finished="load" />
 
-      <Card><CardHeader>
+      <Card data-testid="deployed"><CardHeader><CardTitle>Deployed commit</CardTitle></CardHeader><CardContent>
+        <dl class="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-4 text-sm">
+          <div class="grid min-w-0 content-start gap-1">
+            <dt class="text-muted-foreground">Release</dt>
+            <dd v-if="version"><span class="font-medium">v{{ version.number }}</span>
+              <div class="break-words text-muted-foreground">{{ version.what }} · {{ version.by }}</div></dd>
+            <dd v-else class="text-muted-foreground">{{ env?.appliedCommit ? 'Not numbered yet: the next database update or promotion is v1.' : 'Nothing released yet' }}</dd>
+          </div>
+          <div class="grid min-w-0 content-start gap-1">
+            <dt class="text-muted-foreground">Commit</dt>
+            <dd v-if="env?.appliedCommit" class="flex items-center gap-1"><code :title="env.appliedCommit">{{ env.appliedCommit.slice(0, 10) }}</code>
+              <CopyButton variant="ghost" size="icon-xs" :text="env.appliedCommit" icon-only label="Copy the commit" /></dd>
+            <dd v-else class="text-muted-foreground">Nothing deployed yet</dd>
+          </div>
+          <div class="grid min-w-0 content-start gap-1">
+            <dt class="text-muted-foreground">Applied</dt>
+            <dd>{{ env?.appliedAt ? formatDate(env.appliedAt) : '—' }}</dd>
+          </div>
+        </dl>
+      </CardContent></Card>
+
+      <TabBar v-model="tab" :items="tabs" />
+
+      <!-- Kept while another tab is open: a connection being edited, and the log of a database being recreated. -->
+      <KeepAlive><DatabasePanel v-if="tab === 'database'" :project="project" @changed="load" /></KeepAlive>
+
+      <Card v-if="tab === 'app'" data-testid="app"><CardHeader>
           <div class="flex items-center gap-2">
             <h3 class="font-heading text-base font-medium">App</h3>
             <Badge :variant="badgeVariant(appColor[app.status])" v-if="app">{{ app.status }}</Badge>
@@ -245,19 +288,8 @@ async function promoted() {
         </CardAction></CardHeader><CardContent>
         <Alert variant="destructive" v-if="app?.status === 'Failed' && app.message" class="mb-4"><Icon name="alert-circle" /><AlertTitle>{{ app.message }}</AlertTitle></Alert>
         <Alert variant="warning" v-else-if="app?.status === 'Running' && app.message" class="mb-4"><Icon name="history" /><AlertTitle>{{ app.message }}</AlertTitle><AlertDescription>Fix the problem in the build's log, then build again.</AlertDescription></Alert>
-        <div class="details">
-          <div class="text-muted-foreground">Version</div>
-          <div>
-            <template v-if="version">
-              <span class="font-medium">v{{ version.number }}</span>
-              <code class="ms-2">{{ version.commit.slice(0, 7) }}</code>
-              <span class="ms-1 text-sm text-muted-foreground">{{ version.what }} · {{ version.by }} · {{ formatDate(version.at) }}</span>
-              <div v-if="changedSince" class="text-sm text-muted-foreground mt-1">
-                Running <code>{{ app!.commit!.slice(0, 7) }}</code>: changes saved since v{{ version.number }} that needed no database update (pages, theme, menu).
-              </div>
-            </template>
-            <span v-else class="text-muted-foreground">{{ env?.appliedCommit ? 'Not numbered yet: the next database update or promotion is v1.' : 'Nothing released yet' }}</span>
-          </div>
+        <Spinner v-if="!app" />
+        <div v-else class="details">
           <div class="text-muted-foreground">Address</div>
           <div class="min-w-0">
             <div v-if="!editingStub" class="flex items-center gap-1">
@@ -288,7 +320,8 @@ async function promoted() {
           <div class="text-muted-foreground">Runs</div>
           <div>
             <template v-if="app?.commit && app.status !== 'Stopped'"><code>{{ app.commit.slice(0, 7) }}</code>
-              <span v-if="app.started" class="ms-1 text-sm text-muted-foreground">since {{ formatDate(app.started) }}</span></template>
+              <span v-if="app.started" class="ms-1 text-sm text-muted-foreground">since {{ formatDate(app.started) }}</span>
+              <div v-if="changedSince" class="mt-1 text-sm text-muted-foreground">With changes saved since v{{ version!.number }} that needed no database update (pages, theme, menu).</div></template>
             <span v-else class="text-muted-foreground">{{ env?.appliedCommit ? 'Not running' : `Nothing deployed to ${env?.name ?? selected} yet` }}</span>
           </div>
           <div class="text-muted-foreground">Restarts</div>
@@ -298,95 +331,46 @@ async function promoted() {
         <BuildLog v-if="appRun?.kind === selected" :key="appRun.id" class="mt-4" :project-id="project.id" :run-id="appRun.id" @finished="loadApps" />
       </CardContent></Card>
 
-      <WorkerCard :project-id="project.id" :kind="selected" :environment-name="env?.name ?? selected" :can-build="canBuild" :is-development="isDevelopment" />
+      <WorkerCard v-else-if="tab === 'workers'" :project-id="project.id" :kind="selected" :environment-name="env?.name ?? selected" :can-build="canBuild" :is-development="isDevelopment" />
 
-      <SearchCard :project-id="project.id" :kind="selected" :environment-name="env?.name ?? selected" :can-build="canBuild" />
+      <SearchCard v-else-if="tab === 'search'" :project-id="project.id" :kind="selected" :environment-name="env?.name ?? selected" :can-build="canBuild" />
 
-      <Card><CardHeader><CardTitle>Database</CardTitle><CardAction class="flex items-center gap-2">
-          <CopyButton variant="ghost" icon-only size="icon-sm" v-if="env?.connectionString" :text="env.connectionString" />
-          <Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${project.id}/database`"><Icon name="database" />Manage</RouterLink></Button>
-        </CardAction></CardHeader><CardContent>
-        <div class="details">
-          <div class="text-muted-foreground">Provider</div>
-          <div>{{ project.provider }}</div>
-          <div class="text-muted-foreground">Connection</div>
-          <div class="min-w-0">
-            <div v-if="env?.connectionString" class="connection">{{ env.connectionString }}</div>
-            <span v-else class="text-muted-foreground">Not configured</span>
-            <div v-if="env?.isDefault" class="text-sm text-muted-foreground mt-1">The default file. Set a connection to use another database.</div>
-            <div v-else-if="env?.connectionString?.includes('****')" class="text-sm text-muted-foreground mt-1">Passwords are hidden.</div>
+      <template v-else-if="tab === 'releases'">
+        <Card v-if="plan" class="gap-0 pb-0" data-testid="waiting"><CardHeader class="border-b"><CardTitle>{{ `Waiting in ${sourceName}` }}</CardTitle><CardDescription>What promoting would bring</CardDescription></CardHeader>
+          <p v-if="!plan.commit" class="p-6 text-muted-foreground">{{ sourceName }} has nothing deployed yet.</p>
+          <p v-else-if="plan.upToDate" class="p-6 text-muted-foreground">{{ env?.name ?? selected }} has everything {{ sourceName }} has.</p>
+          <div v-else class="flex flex-col divide-y">
+            <div v-for="c in plan.commits" :key="c.commit" class="flex flex-wrap items-center gap-x-4 gap-y-0.5 px-6 py-2.5 sm:flex-nowrap">
+              <code class="text-sm shrink-0">{{ c.commit.slice(0, 7) }}</code>
+              <span class="truncate flex-1" :title="c.subject">{{ c.subject }}</span>
+              <span class="w-full text-sm text-muted-foreground shrink-0 sm:w-auto">{{ c.author }} · {{ formatDate(c.date) }}</span>
+            </div>
           </div>
-        </div>
-      </CardContent></Card>
+        </Card>
 
-      <Card><CardHeader><CardTitle>Deployed commit</CardTitle></CardHeader><CardContent>
-        <div class="details">
-          <div class="text-muted-foreground">Commit</div>
-          <div class="min-w-0 break-words">
-            <code v-if="env?.appliedCommit">{{ env.appliedCommit }}</code>
-            <span v-else class="text-muted-foreground">Nothing deployed yet</span>
+        <Card class="gap-0 pb-0" data-testid="releases"><CardHeader class="border-b"><CardTitle>Releases</CardTitle><CardDescription>{{ `Each time the ${env?.name ?? selected} database was brought to a commit; the newest is its version.` }}</CardDescription></CardHeader>
+          <p v-if="!releases.length" class="p-6 text-muted-foreground">
+            None yet. {{ isDevelopment ? 'A model save or Update database' : 'A promotion' }} makes the first, v1.
+          </p>
+          <div v-else class="flex flex-col divide-y">
+            <div v-for="r in releases" :key="r.number" class="flex flex-wrap items-center gap-x-4 gap-y-0.5 px-6 py-2.5 sm:flex-nowrap">
+              <span class="font-medium shrink-0 release-number">v{{ r.number }}</span>
+              <code class="text-sm shrink-0">{{ r.commit.slice(0, 7) }}</code>
+              <span class="truncate flex-1" :title="r.what">{{ r.what }}</span>
+              <span class="w-full text-sm text-muted-foreground shrink-0 sm:w-auto">{{ r.by }} · {{ formatDate(r.at) }}</span>
+            </div>
           </div>
-          <div class="text-muted-foreground">Applied</div>
-          <div>{{ env?.appliedAt ? formatDate(env.appliedAt) : '—' }}</div>
-        </div>
-      </CardContent></Card>
-
-      <Card class="gap-0 pb-0"><CardHeader class="border-b"><CardTitle>Releases</CardTitle><CardDescription>{{ `Each time the ${env?.name ?? selected} database was brought to a commit; the newest is its version.` }}</CardDescription></CardHeader>
-        <p v-if="!releases.length" class="p-6 text-muted-foreground">
-          None yet. {{ isDevelopment ? 'A model save or Update database' : 'A promotion' }} makes the first, v1.
-        </p>
-        <div v-else class="flex flex-col divide-y">
-          <div v-for="r in releases.slice(0, releasesShown)" :key="r.number" class="py-3 first:pt-0 last:pb-0 flex items-center gap-4 py-2">
-            <span class="font-medium shrink-0 release-number">v{{ r.number }}</span>
-            <code class="text-sm shrink-0">{{ r.commit.slice(0, 7) }}</code>
-            <span class="truncate flex-1" :title="r.what">{{ r.what }}</span>
-            <span class="text-sm text-muted-foreground shrink-0">{{ r.by }} · {{ formatDate(r.at) }}</span>
-          </div>
-          <div v-if="releases.length > releasesShown" class="py-3 first:pt-0 last:pb-0 text-sm text-muted-foreground py-2">
-            And {{ releases.length - releasesShown }} earlier.
-          </div>
-        </div>
-      </Card>
-
-      <Card v-if="plan" class="gap-0 pb-0"><CardHeader class="border-b"><CardTitle>{{ `Waiting in ${sourceName}` }}</CardTitle><CardDescription>What promoting would bring</CardDescription></CardHeader>
-        <p v-if="!plan.commit" class="p-6 text-muted-foreground">{{ sourceName }} has nothing deployed yet.</p>
-        <p v-else-if="plan.upToDate" class="p-6 text-muted-foreground">{{ env?.name ?? selected }} has everything {{ sourceName }} has.</p>
-        <div v-else class="flex flex-col divide-y">
-          <div v-for="c in plan.commits" :key="c.commit" class="py-3 first:pt-0 last:pb-0 flex items-center gap-4 py-2">
-            <code class="text-sm shrink-0">{{ c.commit.slice(0, 7) }}</code>
-            <span class="truncate flex-1" :title="c.subject">{{ c.subject }}</span>
-            <span class="text-sm text-muted-foreground shrink-0">{{ c.author }} · {{ formatDate(c.date) }}</span>
-          </div>
-        </div>
-      </Card>
-
-      <Card v-if="canBuild"
-        class="output"><CardHeader><CardTitle>Output</CardTitle><CardDescription>{{ `What the ${env?.name ?? selected} app writes while it runs: requests, SQL warnings, errors.` }}</CardDescription></CardHeader><CardContent>
-        <AppLog :project-id="project.id" :kind="selected" />
-      </CardContent></Card>
-    </div>
+        </Card>
+      </template>
+    </SectionColumn>
 
     <PromoteDialog v-if="plan" v-model:open="promoteOpen" :project-id="project.id" :target="selected" @promoted="promoted" />
   </SectionLayout>
 </template>
 
 <style scoped>
-.env-work { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1rem; min-height: 0; overflow-y: auto; }
-.env-work > * { flex-shrink: 0; }
 /* Labels and values, side by side. */
 .details { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.75rem 1rem; }
-.connection {
-  padding: 0.5rem 0.75rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  background: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
+@media (max-width: 40rem) { .details { grid-template-columns: 5.5rem minmax(0, 1fr); } }
 .release-number { min-width: 2.5rem; }
-/* The output fills a fixed height, scrolling inside. */
-.output { height: 32rem; }
-.output :deep([data-slot=card-content]) { display: flex; flex-direction: column; min-height: 0; }
 </style>

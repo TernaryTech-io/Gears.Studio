@@ -6,12 +6,17 @@ import { computed, reactive, ref } from 'vue'
 import type { AiQuestion } from '../../api'
 import { Badge, Button, Icon, Input } from '@ternarytech-io/gears-ui'
 
-const props = defineProps<{ questions: AiQuestion[]; disabled?: boolean }>()
+const props = defineProps<{
+  questions: AiQuestion[]
+  disabled?: boolean
+  /** Answered already, by an earlier showing of this card. */
+  answered?: boolean
+}>()
 const emit = defineEmits<{ answer: [text: string] }>()
 
 const picked = reactive<Record<number, string[]>>({})
 const own = reactive<Record<number, string>>({})
-const sent = ref(false)
+const sent = ref(props.answered)
 
 function choose(at: number, label: string, multiple: boolean, on: boolean) {
   const now = picked[at] ?? []

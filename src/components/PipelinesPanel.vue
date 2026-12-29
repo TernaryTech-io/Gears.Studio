@@ -35,6 +35,7 @@ import NodeModal, { type Execution, type ShownRun, type StepInput } from './pipe
 import type { PipelineNodeData } from './pipelines/PipelineNodeCard.vue'
 import StepItems, { type ShownItem } from './pipelines/StepItems.vue'
 import SaveBuildGroup from './SaveBuildGroup.vue'
+import SectionActions from './SectionActions.vue'
 import AutomationList from './pipelines/AutomationList.vue'
 import NewAutomationModal from './pipelines/NewAutomationModal.vue'
 import ExportPieceModal from './sharing/ExportPieceModal.vue'
@@ -871,14 +872,11 @@ async function packageAdded() {
 </script>
 
 <template>
-  <Teleport defer to="#project-actions">
-    <!-- Build is the project's: shown with nothing open too -->
-    <template v-if="!readOnly && canEdit">
-      <span v-if="pipeline" class="text-sm text-muted-foreground whitespace-nowrap hidden md:inline">{{ dirty ? 'Unsaved changes' : 'Saved' }}</span>
-      <Button v-if="isWorkflow && aiStatus?.available" variant="outline" @click="aiOpen = true"><Icon name="sparkles" />Ask AI</Button>
-      <SaveBuildGroup :project-id="projectId" :dirty="!!pipeline && dirty" :busy="busy" @save="save" @discard="discard" />
-    </template>
-  </Teleport>
+  <!-- Build is the project's: shown with nothing open too -->
+  <SectionActions v-if="canEdit" :status="readOnly ? 'Read-only here' : pipeline ? (dirty ? 'Unsaved changes' : 'Saved') : undefined">
+    <Button v-if="isWorkflow && aiStatus?.available && !readOnly" variant="outline" size="sm" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
+    <SaveBuildGroup :project-id="projectId" :dirty="!!pipeline && dirty" :busy="busy" :can-edit="!readOnly" @save="save" @discard="discard" />
+  </SectionActions>
 
   <ExportPieceModal v-if="savedName" v-model:open="exportOpen" :project-id="projectId" :items="[{ kind: isWorkflow ? 'workflow' : 'pipeline', name: savedName }]" />
   <ImportPieceModal v-model:open="importOpen" :project-id="projectId" @imported="load" />

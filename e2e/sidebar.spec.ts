@@ -56,6 +56,10 @@ test('With a project, its dashboard and menus are the navigation and Administrat
   const { top, foot } = await entries(page)
   expect(top.slice(0, 3)).toEqual(['Dashboard', 'Schema Builder', 'File Storage'])
   expect(top).not.toContain('Administration')
+  // The Project menu is last: the environments, then the settings.
+  expect(top.at(-1)).toBe('Project')
+  const names = (await sidebar(page).locator('[data-sidebar=menu-sub]').getByRole('link').allInnerTexts()).map(t => t.trim())
+  expect(names).toEqual(['Environments', 'Settings'])
   expect(foot[0]).toBe('Administration')
   await expect(sidebar(page).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/p1')
   // The breadcrumbs: the project, the menu group and the section.

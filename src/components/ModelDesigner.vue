@@ -13,12 +13,12 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createReusableTemplate, useLocalStorage } from '@vueuse/core'
-import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Checkbox, CopyButton, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, Input, InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, PanelList, SectionLayout, SelectMenu, Sheet, SheetContent, SheetHeader, SheetTitle, Sortable, Spinner, Switch, Textarea, Tooltip, TooltipContent, TooltipTrigger, useToast } from '@ternarytech-io/gears-ui'
+import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Checkbox, CopyButton, FormField, Icon, Input, InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, PanelList, SectionLayout, SelectMenu, Sheet, SheetContent, SheetHeader, SheetTitle, Sortable, Spinner, Switch, Textarea, Tooltip, TooltipContent, TooltipTrigger, useToast } from '@ternarytech-io/gears-ui'
 import NumberInput from './NumberInput.vue'
 import type { PanelListItem } from '@ternarytech-io/gears-ui'
 import {
   api, ApiError, errorText, formats,
-  type BuildRun, type SampleState, type DatasetModel, type ModelChange, type ModelDocument, type ModelIssue,
+  type BuildRun, type SampleState, type DatasetModel, type ModelDocument, type ModelIssue,
   type ProjectModel, type PropertyModel, type PropertyType, type RecordModel, type RelationModel, type TextFormat
 } from '../api'
 import { checkValue, typeLabel } from '../values'
@@ -30,10 +30,10 @@ import {
 import { session } from '../session'
 import { apiAddress, apiBase, interfaceSegment } from '../apiAddress'
 import { addToProjectDatabase, copyDiffers, draftModel, isDocumentProvider, projectCopyOf, projectDatabase, shapesList, updateCopy, relationKindLabel, sourceColumns, sourceIcon, sourceInterface, sourceLabel } from '../dataSources'
-import { draftKey as draftKeyOf, normalize, readDraft as readStoredDraft, type Draft } from '../modelDraft'
-import BuildLog from './BuildLog.vue'
+import { clearDraft as clearStoredDraft, normalize, readDraft as readStoredDraft, writeDraft as storeDraft, type Draft } from '../modelDraft'
+import { useModelSave } from '../modelSave'
 import SaveBuildGroup from './SaveBuildGroup.vue'
-import { projectSaved } from '../projectBuild'
+import SectionActions from './SectionActions.vue'
 import DatasetEditor from './DatasetEditor.vue'
 import PropertyFormTab from './PropertyFormTab.vue'
 import PropertyConversionsTab from './PropertyConversionsTab.vue'
@@ -69,22 +69,15 @@ const accessOpen = ref(false)
 const searchOpen = ref(false)
 const issues = ref<ModelIssue[]>([])
 const error = ref('')
-const changes = ref<ModelChange[]>([])
-const needsConfirmation = ref(false)
-const acknowledged = ref(false)
-const message = ref('')
-const reviewOpen = ref(false)
-const buildOpen = ref(false)
-const runId = ref<string | null>(null)
-const runDone = ref(false)
-const busy = ref(false)
+/** The save, shared with the project's other pages (ModelSaveDialogs shows its review and log). */
+const saving = useModelSave(props.projectId)
 /** Rows with their advanced number settings open, by row key. */
 const advanced = reactive(new Set<string>())
 /** The inspector beside the list, or sliding over the page (remembered per browser). */
 const inspectorMode = useLocalStorage<'docked' | 'slideover'>('gears.model-inspector', 'docked')
 
 const dirty = computed(() => JSON.stringify(doc.value) !== saved.value)
-const canEdit = computed(() => model.value?.canEdit === true && !(runId.value && !runDone.value))
+const canEdit = computed(() => model.value?.canEdit === true && !saving.state.running)
 const record = computed<RecordModel | undefined>(() => sel.value.m === null ? undefined : doc.value.models[sel.value.m])
 /**
  * Where the selected environment's API serves the selected model (or, with none, the data source's
@@ -200,7 +193,6 @@ const memberPath = computed(() => sel.value.member
 const models = computed(() => doc.value.models)
 
 // ---- Drafts: unsaved edits survive tab switches and reloads ----
-const draftKey = () => draftKeyOf(props.projectId)
 /** A draft made on an older commit than the server's: offered, not applied. */
 const staleDraft = ref<Draft | null>(null)
 const restored = ref<string | null>(null)
@@ -208,13 +200,11 @@ const readDraft = () => readStoredDraft(props.projectId)
 function writeDraft() {
   // A stale draft stays stored until it's restored or discarded.
   if (!dirty.value && staleDraft.value) return
-  try {
-    if (dirty.value) localStorage.setItem(draftKey(), JSON.stringify({ baseCommit: saved.value ? JSON.parse(saved.value).baseCommit : null, document: doc.value, at: new Date().toISOString() }))
-    else localStorage.removeItem(draftKey())
-  } catch { /* storage unavailable: the draft lives only in memory */ }
+  if (dirty.value) storeDraft(props.projectId, saved.value ? JSON.parse(saved.value).baseCommit : null, doc.value)
+  else clearStoredDraft(props.projectId)
 }
 function clearDraft() {
-  try { localStorage.removeItem(draftKey()) } catch { /* nothing to clear */ }
+  clearStoredDraft(props.projectId)
   staleDraft.value = null
   restored.value = null
 }
@@ -786,59 +776,22 @@ function go(path: string) {
 // ---- Saving ----
 async function review() {
   error.value = ''
-  busy.value = true
   try {
-    const result = await api.previewModel(props.projectId, doc.value)
-    issues.value = result.issues
-    if (result.issues.length > 0) {
-      go(result.issues[0].path)
-      return
-    }
-    changes.value = result.changes
-    needsConfirmation.value = result.needsConfirmation
-    acknowledged.value = false
-    message.value = ''
-    reviewOpen.value = true
+    // Its problems show here, each a link to its place.
+    issues.value = await saving.review(doc.value, true)
+    if (issues.value.length) go(issues.value[0]!.path)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'The change could not be checked.'
-  } finally {
-    busy.value = false
+    error.value = errorText(e, 'The change could not be checked.')
   }
 }
-
-async function save() {
-  busy.value = true
-  try {
-    // Saved, not built (Project-Build-Plan step 1): Build compiles it and updates the database.
-    const result = await api.saveModel(props.projectId, doc.value, false, text(message.value), false)
-    reviewOpen.value = false
-    clearDraft()
-    if (result.run) {
-      runId.value = result.run.id
-      runKind.value = 'Save'
-      runDone.value = false
-      buildOpen.value = true
-    }
-  } catch (e) {
-    reviewOpen.value = false
-    if (e instanceof ApiError && e.code === 'invalid_model') issues.value = e.body?.issues ?? []
-    error.value = e instanceof ApiError ? e.message : 'The model could not be saved.'
-  } finally {
-    busy.value = false
-  }
-}
-
-async function finished(run: BuildRun) {
-  runDone.value = true
-  if (run.status === 'Succeeded' || run.status === 'Warning') {
-    await load()
-    await projectSaved(props.projectId)
-    emit('saved')
-  }
-}
+// Saved, here or from another page's footer bar while this one opened.
+watch(() => saving.state.saved, async () => {
+  restored.value = null
+  await load()
+  emit('saved')
+})
 
 // ---- The status: built, or saved and waiting for Build (the shared [ Save | Build | Discard ]) ----
-const runKind = ref<'Save'>('Save')
 const pendingSaves = computed(() => model.value?.build?.saves ?? 0)
 const builtCommit = computed(() => model.value?.build?.builtCommit ?? null)
 async function built(run: BuildRun) {
@@ -854,11 +807,6 @@ const status = computed(() => dirty.value ? 'Draft · not saved'
   : builtCommit.value ? `Built · ${builtCommit.value.slice(0, 7)}`
   : doc.value.baseCommit ? `Saved · ${doc.value.baseCommit.slice(0, 7)}` : 'Nothing saved yet')
 
-// Closing the build window keeps the run going; once it's done, closing forgets it.
-watch(buildOpen, open => {
-  if (!open && runDone.value) runId.value = null
-})
-
 function discard() {
   clearDraft()
   doc.value = JSON.parse(saved.value)
@@ -866,7 +814,6 @@ function discard() {
   select(doc.value.models.length ? Math.min(sel.value.m ?? 0, doc.value.models.length - 1) : null)
 }
 
-const riskVariant = { Safe: 'success', Risky: 'warning', Destructive: 'destructive' } as const
 const presenceItems = [{ label: 'Required', value: 'required' }, { label: 'Not null', value: 'notnull' }, { label: 'Optional', value: 'optional' }]
 // "Nothing chosen" has a name of its own, so every choice is a string.
 const formatItems = [{ label: 'Default', value: 'default' }, ...formats.map(f => ({ label: f, value: f }))]
@@ -910,7 +857,7 @@ const slideoverOpen = computed({
   <SectionLayout :title="mode === 'datasets' ? 'Datasets' : 'Models'">
     <template v-if="mode === 'datasets'" #panel-header>
       <div class="flex flex-col gap-2 p-4 border-b">
-        <Button size="sm" class="w-full" :variant="doc.datasets.length ? 'outline' : 'default'" :disabled="!canEdit || !model?.references" @click="addDataset"><Icon name="plus" />New dataset</Button>
+        <Button size="sm" class="w-full" :disabled="!canEdit || !model?.references" @click="addDataset"><Icon name="plus" />New dataset</Button>
         <InputGroup v-if="doc.datasets.length" class="h-8"><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="datasetSearch" placeholder="Search datasets…" aria-label="Search datasets" /></InputGroup>
       </div>
     </template>
@@ -926,7 +873,7 @@ const slideoverOpen = computed({
           <SelectMenu searchable :model-value="source || projectDatabase" :items="sourceItems" size="sm" aria-label="Data source"
             @update:model-value="pickSource" />
         </div>
-        <Button size="sm" class="w-full" :variant="sourceModels.length ? 'outline' : 'default'" :disabled="!canAddModel" :title="addModelTitle" @click="addModel"><Icon name="plus" />New model</Button>
+        <Button size="sm" class="w-full" :disabled="!canAddModel" :title="addModelTitle" @click="addModel"><Icon name="plus" />New model</Button>
         <Button v-if="!source || isShapes" variant="outline" size="sm" type="button" :disabled="!canEdit"
           :title="isShapes ? 'Shapes made from a sample CSV, XLSX, JSON or YAML file' : 'Models made from a CSV, XLSX, JSON, YAML or DBML file'" @click="importOpen = true" class="w-full"><Icon name="file-import" />New from file…</Button>
         <div v-if="!source || isShapes" class="flex gap-2">
@@ -941,7 +888,7 @@ const slideoverOpen = computed({
     <template v-if="mode === 'models'" #panel>
       <p v-if="!sourceModels.length && selectedSource?.kind === 'Database'" class="p-4 text-sm text-muted-foreground">
         No models yet. Pick its tables and views in
-        <RouterLink class="link" :to="{ path: `/projects/${projectId}/sources`, query: { tables: selectedSource.name } }">External Data Sources</RouterLink>.
+        <RouterLink class="link" :to="{ path: `/projects/${projectId}/sources`, query: { source: selectedSource.name, tab: 'tables' } }">External Data Sources</RouterLink>.
       </p>
       <p v-else-if="!sourceModels.length && selectedSource" class="p-4 text-sm text-muted-foreground">
         No model yet. {{ selectedSource.kind === 'Xlsx' ? 'Add a model for a sheet of the workbook.' : 'Add the one model this file holds.' }}
@@ -996,15 +943,12 @@ const slideoverOpen = computed({
       </p>
     </template>
 
-    <Teleport defer to="#project-actions">
-      <template v-if="model?.canEdit">
-        <span class="text-sm text-muted-foreground whitespace-nowrap" aria-live="polite">{{ status }}</span>
-        <Button v-if="aiStatus?.available" variant="outline" type="button" @click="aiOpen = true"><Icon name="sparkles" />Ask AI</Button>
-        <Button v-if="runId && !runDone" variant="outline" type="button" @click="buildOpen = true"><Spinner v-if="true" />Saving…</Button>
-        <!-- [ Save | Build | Discard ] (Project-Build-Plan): saving keeps the changes; building compiles them and updates the database. -->
-        <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="busy && !buildOpen" :can-edit="canEdit" @save="review" @discard="discard" @built="built" />
-      </template>
-    </Teleport>
+    <SectionActions v-if="model?.canEdit" :status="status">
+      <Button v-if="aiStatus?.available" variant="outline" size="sm" type="button" @click="aiOpen = true"><Icon name="sparkles" /><span class="max-sm:sr-only">Ask AI</span></Button>
+      <Button v-if="saving.state.running" variant="outline" size="sm" type="button" @click="saving.state.logOpen = true"><Spinner /><span class="max-sm:sr-only">Saving…</span></Button>
+      <!-- [ Save | Build | Discard ] (Project-Build-Plan): saving keeps the changes; building compiles them and updates the database. -->
+      <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving.state.busy" :can-edit="canEdit" @save="review" @discard="discard" @built="built" />
+    </SectionActions>
 
     <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction class="flex items-center gap-1" v-if="error.includes('Reload')"><Button variant="outline" size="sm" type="button" @click="load" class="text-destructive">Reload</Button></AlertAction></Alert>
     <Alert variant="info" v-if="restored && dirty" class="shrink-0"><Icon name="history" /><AlertTitle>{{ `Your unsaved changes from ${new Date(restored).toLocaleString()} are back.` }}</AlertTitle><AlertDescription>They're a draft until you save and build.</AlertDescription><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="restored = null"><Icon name="x" /></Button></AlertAction></Alert>
@@ -1392,32 +1336,6 @@ const slideoverOpen = computed({
 
     <SchemaCheckModal v-if="schemaLocked" v-model:open="checkOpen" :project-id="projectId" :source="selectedSource ?? null"
       :models="sourceModels.map(({ m }) => m)" @accept="acceptCheck" />
-    <Dialog v-model:open="reviewOpen"><DialogContent class="sm:max-w-2xl"><DialogHeader><DialogTitle>Review changes</DialogTitle></DialogHeader>
-      <form id="review-form" class="flex flex-col gap-4" @submit.prevent="save">
-        <p v-if="!changes.length" class="text-sm text-muted-foreground">No changes to existing models. Saving regenerates the code.</p>
-        <ul v-else class="list-none flex flex-col gap-2 overflow-auto" style="max-height: 20rem">
-          <li v-for="(c, i) in changes" :key="i" class="flex items-baseline gap-2">
-            <Badge :variant="riskVariant[c.risk]" class="shrink-0">{{ c.risk }}</Badge>
-            <span><strong>{{ c.target }}</strong>: {{ c.description }}</span>
-          </li>
-        </ul>
-        <Alert variant="warning" v-if="needsConfirmation"><Icon name="alert-circle" /><AlertTitle>Some changes affect existing data.</AlertTitle><AlertDescription>Saving keeps them; Build asks you to confirm them before it changes the database.</AlertDescription></Alert>
-        <FormField label="Commit message" hint="Optional" v-slot="{ attrs }">
-          <Input v-bind="attrs" v-model="message" placeholder="Describes the change in the project's history" />
-        </FormField>
-      </form>
-      
-    <DialogFooter>
-        <Button variant="ghost" type="button" @click="reviewOpen = false">Cancel</Button>
-        <Button type="submit" form="review-form"><Spinner v-if="busy" />Save</Button>
-      </DialogFooter></DialogContent></Dialog>
-
-    <Dialog v-model:open="buildOpen"><DialogContent class="sm:max-w-2xl"><DialogHeader><DialogTitle>{{ runKind }}</DialogTitle></DialogHeader>
-      <BuildLog v-if="runId" :project-id="projectId" :run-id="runId" @finished="finished" />
-      
-    <DialogFooter>
-        <Button variant="outline" type="button" @click="buildOpen = false">{{ runDone ? 'Close' : 'Hide (keeps running)' }}</Button>
-      </DialogFooter></DialogContent></Dialog>
   </SectionLayout>
 </template>
 

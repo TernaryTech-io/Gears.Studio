@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// Project › Settings › File sharing (File-Viewer-Plan step 4): whether files can be shared by
+// Project › Settings › File Sharing (File-Viewer-Plan step 4): whether files can be shared by
 // public links (Builders switch it; saved in .gears/sharing.json, the same in every environment),
 // and the project's share links: everyone's for Builders and Owners, your own otherwise, each with
 // Revoke while it still opens.
 import { computed, onMounted, ref } from 'vue'
-import { Alert, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, Icon, Separator, Spinner, Switch, useToast, type TableColumn } from '@ternarytech-io/gears-ui'
+import { Alert, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, Icon, Spinner, Switch, useToast, type TableColumn } from '@ternarytech-io/gears-ui'
 import { api, errorText, formatDate, type FileShare } from '../api'
 import { environmentName } from '../session'
 import { badgeVariant } from '../badge'
@@ -79,19 +79,20 @@ const empty = computed(() => (props.isBuilder ? 'No files are shared yet.' : 'Yo
 </script>
 
 <template>
-  <Card data-testid="sharing"><CardHeader><CardTitle>File sharing</CardTitle><CardDescription>{{ isBuilder ? 'Links to files, made from the file viewer\'s Share. You see everyone\'s.' : 'Links to files you\'ve shared, from the file viewer\'s Share.' }}</CardDescription></CardHeader><CardContent>
+  <Card class="gap-0 pb-0" data-testid="sharing"><CardHeader><CardTitle>File sharing</CardTitle><CardDescription>{{ isBuilder ? 'Links to files, made from the file viewer\'s Share. You see everyone\'s.' : 'Links to files you\'ve shared, from the file viewer\'s Share.' }}</CardDescription></CardHeader><CardContent class="border-b py-6">
     <Alert variant="destructive" v-if="error" class="mb-4"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
     <label
-      class="flex items-start gap-2"><Switch class="mt-0.5" :model-value="publicLinks ?? true" :disabled="!isBuilder || publicLinks === null || busy === 'switch'" @update:model-value="v => setPublic(!!v)" /><span>Public links<span class="block text-sm text-muted-foreground">Anyone with a public link opens the file without signing in. Off, every public link stops at once, and opens again when it's switched back on; signed-in links work either way. Saved with the project's files.</span></span></label>
-    <Separator class="my-4" />
+      class="flex items-start gap-2 text-sm"><Switch class="mt-0.5" :model-value="publicLinks ?? true" :disabled="!isBuilder || publicLinks === null || busy === 'switch'" @update:model-value="v => setPublic(!!v)" /><span>Public links<span class="block text-sm text-muted-foreground">Anyone with a public link opens the file without signing in. Off, every public link stops at once, and opens again when it's switched back on; signed-in links work either way. Saved with the project's files.</span></span></label>
+  </CardContent>
+    <!-- Flush, to the card's edges: seven columns need the room. -->
     <div class="overflow-x-auto">
-      <DataTable :rows="shares" :columns="columns" row-key="id" :loading="loading" :empty="empty">
+      <DataTable :rows="shares" :columns="columns" row-key="id" :loading="loading" :empty="empty" flush>
         <template #fileName-cell="{ row }">
           <div class="font-medium break-words">{{ row.fileName }}</div>
           <div class="text-sm text-muted-foreground">{{ environmentName(row.environment) }}</div>
         </template>
         <template #public-cell="{ row }">
-          <span class="whitespace-nowrap"><Icon :name="row.public ? 'world' : 'lock'" class="me-1 text-muted-foreground size-4" />{{ row.public ? 'Anyone with the link' : 'People signed in' }}</span>
+          <span class="whitespace-nowrap"><Icon :name="row.public ? 'world' : 'lock'" class="me-1 inline size-4 text-muted-foreground" />{{ row.public ? 'Anyone with the link' : 'People signed in' }}</span>
         </template>
         <template #createdBy-cell="{ row }">
           <div class="text-sm whitespace-nowrap">{{ formatDate(row.created) }}</div>
@@ -108,11 +109,11 @@ const empty = computed(() => (props.isBuilder ? 'No files are shared yet.' : 'Yo
         </template>
         <template #actions-cell="{ row }">
           <div class="flex justify-end">
-            <Button v-if="revocable(row)" variant="ghost" size="sm"
-              :aria-label="`Revoke the link to ${row.fileName}`" @click="revoke(row)" class="text-destructive"><Spinner v-if="busy === row.id" /><Icon v-else name="link-off" />Revoke</Button>
+            <Button v-if="revocable(row)" variant="ghost" size="icon-sm" title="Revoke"
+              :aria-label="`Revoke the link to ${row.fileName}`" @click="revoke(row)" class="text-destructive"><Spinner v-if="busy === row.id" /><Icon v-else name="link-off" /></Button>
           </div>
         </template>
       </DataTable>
     </div>
-  </CardContent></Card>
+  </Card>
 </template>

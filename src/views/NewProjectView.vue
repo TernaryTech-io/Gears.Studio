@@ -68,7 +68,7 @@ async function create() {
 </script>
 
 <template>
-  <StudioPage narrow title="New project" description="Create a project in a few steps.">
+  <StudioPage centered icon="packages" title="New project" description="Create a project in a few steps.">
     <Card><CardContent>
       <Steps v-model="step" :items="steps" />
     </CardContent></Card>

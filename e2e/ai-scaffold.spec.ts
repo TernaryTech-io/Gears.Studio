@@ -1,4 +1,5 @@
 import { expect, test, type Route } from '@playwright/test'
+import { choose } from './select'
 
 // "What do you want to build?" (AI-Studio-Plan step 6): from the Projects page, the AI proposes a
 // plan, the builder changes it, and approving it makes the project, builds it with the AI, builds it
@@ -88,14 +89,20 @@ test('A described app becomes a plan, then a project', async ({ page }) => {
   page.setDefaultTimeout(15_000)
   await page.goto('/projects')
 
-  // The Projects page asks; the plan comes back.
-  await page.getByRole('textbox', { name: 'What do you want to build?' }).fill('A field desk for jobs and customers.')
-  await page.getByRole('button', { name: 'Plan it' }).click()
-  await expect(page).toHaveURL(/\/projects\/ai/)
-  // The database first: what was described waits for it, and goes with it.
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('A field desk for jobs and customers.')
-  await expect(page.getByRole('combobox', { name: 'Database' })).toHaveText('SQLite (a file Gears keeps)')
-  await page.getByRole('button', { name: 'Send' }).click()
+  // The Projects page is a column in the middle, with the dashboard's round Ask AI button at the foot.
+  const column = (await page.getByRole('heading', { name: 'Projects', level: 1 }).locator('xpath=ancestor::div[contains(@class, "max-w-4xl")]').boundingBox())!
+  const frame = (await page.locator('main').last().boundingBox())!
+  expect(column.width).toBeLessThanOrEqual(56 * 16)
+  expect(Math.abs((column.x - frame.x) - (frame.x + frame.width - column.x - column.width))).toBeLessThan(20)
+  await page.screenshot({ path: test.info().outputPath('projects.png') })
+  await page.getByRole('button', { name: 'Ask AI' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Ask AI' })
+  // The database first, with what's described.
+  await expect(sheet.getByRole('combobox', { name: 'Database' })).toHaveText('SQLite (a file Gears keeps)')
+  await page.screenshot({ path: test.info().outputPath('projects-ai.png') })
+  await sheet.getByRole('textbox', { name: 'Message to the AI' }).fill('A field desk for jobs and customers.')
+  await sheet.getByRole('button', { name: 'Send' }).click()
+  await expect(sheet.getByText('Who uses it?')).toBeVisible()
   expect(asked[0]).toEqual({ history: [], message: 'A field desk for jobs and customers.', provider: 'Sqlite' })
   // It asks as cards: one choice, several, or in their own words; the answers are the next message.
   const questions = page.getByTestId('ai-questions')
@@ -107,6 +114,12 @@ test('A described app becomes a plan, then a project', async ({ page }) => {
   await questions.getByText('Open jobs').click()
   await questions.getByRole('textbox', { name: 'Your own answer: What should the dashboard show?' }).fill('jobs due this week')
   await questions.getByRole('button', { name: 'Send answers' }).click()
+  await expect(page.getByText('Here\'s a first version.')).toBeVisible()
+  await expect(sheet.getByTestId('plan-ready')).toContainText('2 models, 1 pick list, 2 pages')
+  await page.screenshot({ path: test.info().outputPath('projects-ai-plan.png') })
+  // The plan's page carries the conversation on.
+  await sheet.getByRole('link', { name: 'Review the plan' }).click()
+  await expect(page).toHaveURL(/\/projects\/ai$/)
   await expect(page.getByText('Here\'s a first version.')).toBeVisible()
   expect(asked[1]).toMatchObject({ provider: 'Sqlite', message: 'My answers:\n- Who uses it? The office\n- What should the dashboard show? Open jobs; jobs due this week' })
   await expect(questions.getByText('Answered.')).toBeVisible()
@@ -158,6 +171,41 @@ test('A described app becomes a plan, then a project', async ({ page }) => {
   await expect(page.getByText('Built.')).toBeVisible()
   await page.getByRole('button', { name: 'Open the project' }).click()
   await expect(page).toHaveURL(/\/projects\/p9/)
+})
+
+test('With a server database, its connection comes first and the message field stays in view', async ({ page }) => {
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/setup') return json(route, { complete: true, mode: 'Dev' })
+    if (path === '/api/auth/me') return json(route, { id: 'u1', email: 'pat@example.com', name: 'Pat Builder', isAdmin: true, disabled: false, mustChangePassword: false, hasPassword: true, externalLogins: [] })
+    if (path === '/api/apps') return json(route, { studio: true, apps: [] })
+    if (path === '/api/license') return json(route, { state: 'Valid', readOnly: false, growthBlocked: false, edition: 'Team', organization: 'Example', limits: null, usage: { projects: 0, builderSeats: 1, editorSeats: 0, viewers: 0, seats: 1 }, offline: false })
+    if (path === '/api/ai/status') return json(route, { available: true, reason: null, model: 'claude-opus-5-5' })
+    if (path === '/api/projects/providers') return json(route, ['PgSql', 'Sqlite'].map(provider => ({ provider, isDefault: provider === 'PgSql', navigations: true, references: true })))
+    return json(route, [])
+  })
+  await page.setViewportSize({ width: 1440, height: 800 })
+  page.setDefaultTimeout(15_000)
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Ask AI' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Ask AI' })
+  const database = sheet.getByRole('combobox', { name: 'Database' })
+  const send = sheet.getByRole('button', { name: 'Send' })
+  await sheet.getByRole('textbox', { name: 'Message to the AI' }).fill('A field desk.')
+  await expect(send).toBeEnabled()
+
+  await choose(database, 'PostgreSQL')
+  await expect(sheet.getByText('Development connection')).toBeVisible()
+  await expect(send).toBeInViewport({ ratio: 1 })
+  await expect(send).toBeDisabled()
+  await page.screenshot({ path: test.info().outputPath('projects-ai-server.png') })
+  await sheet.getByRole('textbox', { name: 'Database' }).fill('field_desk')
+  await expect(send).toBeEnabled()
+
+  // Back to a file Gears keeps: nothing to fill in.
+  await choose(database, 'SQLite (a file Gears keeps)')
+  await expect(sheet.getByText('Development connection')).toHaveCount(0)
+  await expect(send).toBeEnabled()
 })
 
 test('A paused build opens from its project, and a stopped step is skipped', async ({ page }) => {

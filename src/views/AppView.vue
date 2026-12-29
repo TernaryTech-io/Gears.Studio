@@ -222,7 +222,7 @@ function switchEnvironment(slug: EnvironmentSlug) {
 
         <template v-if="runtime && catalog">
           <EmptyState v-if="!runtime.commit" icon="package" :title="`Nothing is deployed to ${environmentName} yet.`"
-            :description="isDevelopment ? 'Save the model first.' : 'A Builder promotes to it from the Environment section.'" />
+            :description="isDevelopment ? 'Save the model first.' : 'A Builder promotes to it on the Environments page.'" />
 
           <AppFilesPage v-else-if="showFiles" :project-id="id" :environment="environment" :api="files!.api" :title="files!.title"
             :running="runtime.app.status === 'Running'" :environment-name="environmentName" />

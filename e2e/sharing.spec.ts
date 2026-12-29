@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-// Project › Settings › File sharing (File-Viewer-Plan step 4): the public links switch (Builders),
+// Project › Settings › File Sharing (File-Viewer-Plan step 4): the public links switch (Builders),
 // and the project's share links with Revoke. A small fake Gears server answers here; the links
 // and their rules are the server's (FileShareServerTests).
 
@@ -47,7 +47,7 @@ async function serve(page: Page, role: string) {
   })
   await page.setViewportSize({ width: 1440, height: 1000 })
   page.setDefaultTimeout(15_000)
-  await page.goto('/projects/p1/settings')
+  await page.goto('/projects/p1/settings?tab=sharing')
   return sent
 }
 

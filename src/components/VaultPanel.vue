@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Vault: the secrets and credentials of the environment selected in the top bar, stored in its
+// Vault: the secrets and credentials of the environment selected, stored in its
 // Project Database with their values encrypted by the environment's key. The list never carries
 // values; Builders and up add, change, reveal and delete secrets. Promotion brings the names to
 // the next environment without values, to be set there. The app's code reads them by name
@@ -198,8 +198,8 @@ const example = `public class PaymentsController(IGearsVault vault) : Controller
           <Button v-if="canEdit" variant="outline" @click="addCredential"><Icon name="id-badge-2" />Add credential</Button>
           <Button v-if="canEdit" @click="add"><Icon name="plus" />Add secret</Button>
         </div>
-        <div class="overflow-x-auto">
-          <DataTable :rows="shown" :columns="columns" row-key="name" :loading="loading"
+        <div class="overflow-x-auto border-t">
+          <DataTable :rows="shown" :columns="columns" row-key="name" :loading="loading" flush
             :empty="search ? 'No secrets match.' : `${environmentName(session.environment)}'s vault is empty.`">
             <template #name-cell="{ row }">
               <div class="break-words"><span class="font-medium font-mono">{{ row.name }}</span>

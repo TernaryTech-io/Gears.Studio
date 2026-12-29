@@ -21,3 +21,8 @@ body { @apply text-base; }
   &:hover { text-decoration-line: underline; }
   @variant dark { color: color-mix(in oklab, var(--primary) 60%, var(--foreground)); }
 }
+
+/* A page's footer bar (StudioPage), for what else sits at the foot of the window: Ask AI's button, and
+   notifications, which never cover Save. */
+html:has([data-slot=page-footer]) { --page-footer: calc(var(--spacing) * 16); }
+html:has([data-slot=page-footer]) [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(var(--page-footer) + 0.5rem); }

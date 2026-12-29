@@ -9,6 +9,7 @@ import { useRouter } from 'vue-router'
 import { Alert, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardHeader, Icon, Spinner, useToast } from '@ternarytech-io/gears-ui'
 import { api, errorText, formatDate, type AppInfo, type AppStatus, type BuildRun, type ReleaseInfo } from '../../api'
 import BuildLog from '../BuildLog.vue'
+import { useModelSave } from '../../modelSave'
 import { useAiStatus } from '../ai/aiStatus'
 import DashboardActivity from './DashboardActivity.vue'
 import DashboardAiChat from './DashboardAiChat.vue'
@@ -30,6 +31,9 @@ const isDevelopment = computed(() => env.value ? env.value.order === 0 : kind.va
 const showAi = computed(() => props.canBuild && isDevelopment.value && !!aiStatus.value?.available)
 // A save by the AI is a new change, not built yet: the cards that show those read again.
 const refreshed = ref(0)
+// Saved from the footer bar.
+const { state: modelSave } = useModelSave(props.projectId)
+watch(() => modelSave.saved, () => { refreshed.value++ })
 
 // ---- The environment's version: its newest release ----
 const releases = ref<ReleaseInfo[]>([])

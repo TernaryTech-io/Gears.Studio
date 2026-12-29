@@ -143,7 +143,7 @@ test('The Workers card counts the running Workers and starts and stops the ones 
   await card.getByRole('button', { name: 'Stop the Worker main' }).click()
   await expect(card).toContainText('3 Workers, 2 running')
   expect(calls).toEqual(['POST development worker west-2/start', 'POST development worker main/stop'])
-  await expect(card.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/projects/p1/environments')
+  await expect(card.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/projects/p1/environments?tab=workers')
   await page.screenshot({ path: test.info().outputPath('dashboard.png') })
 })
 
@@ -216,7 +216,7 @@ test('The dashboard follows the environment selected in the top bar', async ({ p
   const changes = page.getByTestId('dashboard-changes').getByTestId('change')
   await expect(changes).toHaveCount(1)
   await expect(changes.first()).toContainText('v1 · Promotion')
-  await expect(page.getByTestId('dashboard-activity').getByRole('link', { name: 'Releases' })).toHaveAttribute('href', '/projects/p1/environments')
+  await expect(page.getByTestId('dashboard-activity').getByRole('link', { name: 'Releases' })).toHaveAttribute('href', '/projects/p1/environments?tab=releases')
 })
 
 test('Ask AI is a round button that opens a sheet; the thread starts by the field and moves up', async ({ page }) => {
@@ -237,13 +237,15 @@ test('Ask AI is a round button that opens a sheet; the thread starts by the fiel
   })
   await page.goto('/projects/p1')
 
-  // 52px, round, at the foot of the screen on the right.
+  // 52px, round, on the right, just above the footer bar.
   const button = page.getByRole('button', { name: 'Ask AI' })
   const box = (await button.boundingBox())!
   expect([Math.round(box.width), Math.round(box.height)]).toEqual([52, 52])
   const viewport = page.viewportSize()!
   expect(viewport.width - (box.x + box.width)).toBeLessThan(40)
-  expect(viewport.height - (box.y + box.height)).toBeLessThan(40)
+  const bar = (await page.locator('[data-slot=page-footer]').boundingBox())!
+  expect(bar.y - (box.y + box.height)).toBeGreaterThan(0)
+  expect(bar.y - (box.y + box.height)).toBeLessThan(40)
 
   await button.click()
   const sheet = page.getByRole('dialog', { name: 'Ask AI' })

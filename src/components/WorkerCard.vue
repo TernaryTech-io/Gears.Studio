@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// An environment's Workers, on its Environment page (Project-Build-Plan step 5): processes of the
+// An environment's Workers, on the Environments page's Workers tab (Project-Build-Plan step 5): processes of the
 // project's Worker, each with an id, the pools it runs (every pool when it names none) and how it
 // runs each, kept in the environment's database. Gears starts and stops the ones it runs (with
 // their output); one that runs elsewhere (another machine, Azure) is started there with its id,
@@ -152,9 +152,9 @@ async function saveEditor() {
       </div>
 
       <div class="flex flex-col divide-y border-t">
-        <div v-for="w in worker.instances" :key="w.id" class="py-3 first:pt-0 last:pb-0 px-0">
+        <div v-for="w in worker.instances" :key="w.id" class="py-3 last:pb-0">
           <div class="flex flex-wrap items-start gap-2">
-            <div class="flex-1" style="min-width: 0">
+            <div class="min-w-0 flex-1 basis-72">
               <div class="flex flex-wrap items-center gap-2">
                 <strong>{{ w.id }}</strong>
                 <Badge :variant="badgeVariant(color[w.status])" v-if="w.runBy === 'Gears'">{{ w.status }}</Badge>
@@ -241,5 +241,6 @@ async function saveEditor() {
 
 <style scoped>
 .details { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.75rem 1rem; }
+@media (max-width: 40rem) { .details { grid-template-columns: 5.5rem minmax(0, 1fr); } }
 .worker-output { height: 20rem; display: flex; }
 </style>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// The connectors of the environment selected in the top bar (Connectors C5): the ones shipped with
+// Project › Settings › Connectors: the connectors of the environment selected in the top bar (Connectors C5): the ones shipped with
 // Gears, the ones installed for the install that this environment uses, and the project's own (its
 // nodes/ projects and the packages it keeps), with what each provides. The server runs the shipped
 // and installed ones itself (credential tests, pickers, storages in the File Explorer, database
 // kinds); a project's own run in its Worker. Builders add an installed connector in Development:
 // its package is kept in .gears/nodes as a commit, so the version is pinned and promoted with it.
 import { computed, ref, watch } from 'vue'
-import { Alert, AlertAction, AlertTitle, Badge, Button, Card, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, SelectMenu, Spinner, useToast } from '@ternarytech-io/gears-ui'
+import { Alert, AlertAction, AlertTitle, Badge, Button, Card, CardAction, CardDescription, CardHeader, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, SelectMenu, Spinner, useToast } from '@ternarytech-io/gears-ui'
 import { api, errorText, type ConnectorInfo, type InstalledConnectorView } from '../api'
 import { environmentName, session } from '../session'
 import { badgeVariant } from '../badge'
@@ -98,14 +98,17 @@ async function add() {
   <div class="flex flex-col gap-4">
     <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
 
-    <Card class="gap-0 py-0">
-      <div class="flex flex-wrap items-center gap-2 p-4 border-b">
-        <span class="text-sm text-muted-foreground">{{ connectors.length }} {{ connectors.length === 1 ? 'connector' : 'connectors' }} in {{ environmentName(session.environment) }}</span>
-        <Button v-if="canEdit && inDevelopment" class="ms-auto" @click="openAdd"><Icon name="plus" />Add an installed connector</Button>
-        <span v-else-if="canEdit" class="ms-auto text-sm text-muted-foreground">Connectors are added in Development, and promoted here.</span>
-      </div>
-      <div v-if="loading && !connectors.length" class="p-4 text-sm text-muted-foreground">Reading the connectors…</div>
-      <div v-for="connector in connectors" :key="connector.key" class="flex items-start gap-4 p-4 border-b">
+    <Card class="gap-0 pb-0" data-testid="connectors">
+      <CardHeader class="border-b">
+        <CardTitle>Connectors</CardTitle>
+        <CardDescription>
+          {{ connectors.length }} {{ connectors.length === 1 ? 'connector' : 'connectors' }} in {{ environmentName(session.environment) }}.
+          {{ canEdit && !inDevelopment ? 'They\'re added in Development, and promoted here.' : '' }}
+        </CardDescription>
+        <CardAction v-if="canEdit && inDevelopment"><Button variant="outline" @click="openAdd"><Icon name="plus" />Add an installed connector</Button></CardAction>
+      </CardHeader>
+      <div v-if="loading && !connectors.length" class="px-6 py-4 text-sm text-muted-foreground">Reading the connectors…</div>
+      <div v-for="connector in connectors" :key="connector.key" class="flex items-start gap-4 border-b px-6 py-4 text-sm">
         <Icon :name="connector.icon || 'plug'" class="mt-1 text-muted-foreground size-4" />
         <div class="grow min-w-0">
           <div class="break-words">
@@ -121,7 +124,7 @@ async function add() {
         </div>
         <Button v-if="connector.docsUrl" as-child variant="ghost" size="sm"><a :href="connector.docsUrl" target="_blank" rel="noopener">Docs</a></Button>
       </div>
-      <div class="p-4 text-sm text-muted-foreground">
+      <div class="px-6 py-4 text-sm text-muted-foreground">
         A project's own connector is made with <code>gears connectors new</code> in its <code>nodes/</code> folder, and runs in its Worker.
         Connectors installed for this Gears are added here; an administrator installs them in Administration › Settings › Connectors.
       </div>

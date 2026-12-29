@@ -93,7 +93,7 @@ const title = computed(() => `Groups in ${environmentName(session.environment)}`
     <p v-if="!names.length && !loading" class="text-muted-foreground text-sm p-4">
       No groups yet. An admin makes them in Administration › Authentication › Groups.
     </p>
-    <div v-for="group in sorted" :key="group.name" class="p-4 border-b">
+    <div class="divide-y"><div v-for="group in sorted" :key="group.name" class="p-4">
       <div class="flex items-start gap-2">
         <Icon :name="unmatched(group) ? 'alert-triangle' : 'users-group'" :class="unmatched(group) ? 'text-warning mt-1' : 'text-muted-foreground mt-1'" />
         <div class="grow">
@@ -114,7 +114,7 @@ const title = computed(() => `Groups in ${environmentName(session.environment)}`
         <span v-if="!group.members.length" class="text-sm text-muted-foreground">Nobody.</span>
         <Badge variant="secondary" v-for="id in group.members" :key="id">{{ nameOf(id) }}</Badge>
       </div>
-    </div>
+    </div></div>
 
     <Dialog v-model:open="mapOpen"><DialogContent class="sm:max-w-sm"><DialogHeader><DialogTitle>{{ form.fixedName ? `${form.name} in ${environmentName(session.environment)}` : `Map a name in ${environmentName(session.environment)}` }}</DialogTitle></DialogHeader>
       <div class="flex flex-col gap-4">

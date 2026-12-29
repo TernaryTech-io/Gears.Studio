@@ -12,7 +12,8 @@ const current = computed({ get: () => model.value + 1, set: (v: number) => { mod
 </script>
 
 <template>
-  <Stepper v-model="current" class="flex w-full items-start gap-2">
+  <!-- isolate: the circles are above their line, never above the page's top bar as it scrolls. -->
+  <Stepper v-model="current" class="isolate flex w-full items-start gap-2">
     <StepperItem v-for="(item, i) in props.items" :key="i" v-slot="{ state }" :step="i + 1" class="relative flex w-full flex-col items-center justify-center">
       <StepperSeparator v-if="i < props.items.length - 1"
         class="absolute top-4 right-[calc(-50%+20px)] left-[calc(50%+20px)] block h-0.5 shrink-0 rounded-full bg-muted group-data-[state=completed]:bg-primary" />

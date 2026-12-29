@@ -65,7 +65,7 @@ async function remove(grant: AppGrant) {
   <Card class="gap-0 pb-0" data-testid="app-grants"><CardHeader class="border-b"><CardTitle>App access</CardTitle><CardDescription>People who use an environment's app without being on the project. They open it as Viewers, take no seat, and don't see the project in the Studio. They find it on their Apps page.</CardDescription></CardHeader>
     <Alert variant="destructive" v-if="error" class="m-4"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
     <p v-if="!grants.length" class="text-muted-foreground text-sm p-4">No one outside the project has its apps.</p>
-    <div v-for="grant in grants" :key="grant.id" class="flex items-center gap-2 p-4 border-b">
+    <div class="divide-y"><div v-for="grant in grants" :key="grant.id" class="flex items-center gap-2 p-4">
       <Icon :name="grant.groupId ? 'users-group' : 'user'" class="text-muted-foreground size-4" />
       <div class="grow">
         <div class="font-medium">{{ grant.name }}</div>
@@ -73,10 +73,10 @@ async function remove(grant: AppGrant) {
       </div>
       <Badge variant="secondary">{{ environmentName(grant.environment) }}</Badge>
       <Button v-if="isOwner" variant="ghost" size="sm" type="button" @click="remove(grant)" class="text-destructive"><Icon name="x" />Remove</Button>
-    </div>
-    
-  <CardFooter class="border-t pb-6" v-if="isOwner">
-      <form class="flex flex-wrap items-center gap-2" @submit.prevent="add">
+    </div></div>
+
+    <CardFooter class="border-t pb-6" v-if="isOwner">
+      <form class="flex w-full flex-wrap items-center gap-2" @submit.prevent="add">
         <div class="flex-1" style="min-width: 16rem">
           <SelectMenu searchable v-model="adding.who" :items="whoItems" placeholder="Give a group or a user an app…" search-placeholder="Search groups and users…"
             aria-label="Group or user" />
