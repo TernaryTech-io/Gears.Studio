@@ -191,7 +191,7 @@ const columns: TableColumn<ApiEndpoint>[] = [
 
     <Card><CardContent>
       <div class="flex flex-wrap items-start gap-4">
-        <div class="flex-1 min-w-0">
+        <div class="min-w-64 flex-1">
           <label class="mb-1 flex items-center gap-2"><Switch :model-value="documentation" :disabled="!canEdit || savingDocs || loading"
             @update:model-value="setDocumentation" /><span>Publish documentation</span></label>
           <p class="text-sm text-muted-foreground">
@@ -200,7 +200,7 @@ const columns: TableColumn<ApiEndpoint>[] = [
           </p>
           <div v-if="docsAddress" class="flex items-center gap-2 mt-2 min-w-0">
             <span class="text-sm text-muted-foreground shrink-0">{{ environmentName(session.environment) }}:</span>
-            <code class="text-sm break-words">{{ docsAddress }}</code>
+            <code class="min-w-0 text-sm break-all">{{ docsAddress }}</code>
             <CopyButton variant="ghost" size="sm" :text="docsAddress" icon-only label="Copy the address" />
           </div>
         </div>
@@ -216,8 +216,8 @@ const columns: TableColumn<ApiEndpoint>[] = [
           {{ included.toLocaleString() }} of {{ inSource.length.toLocaleString() }} {{ inSource.length === 1 ? 'model' : 'models' }} in the API
         </span>
       </div>
-      <div class="overflow-x-auto">
-        <DataTable :rows="shown" :columns="columns" row-key="model" :loading="loading"
+      <div class="overflow-x-auto border-t">
+        <DataTable :rows="shown" :columns="columns" row-key="model" :loading="loading" flush
           :empty="search ? 'No models match.' : source !== allSources && rows.length ? 'This data source has no models yet.' : 'The project has no models yet. Add them in Models.'">
           <template #model-cell="{ row }">
             <div class="flex items-center gap-2 flex-wrap">

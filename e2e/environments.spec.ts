@@ -69,10 +69,10 @@ test('What\'s deployed stays above a tab for each part of the environment', asyn
   await expect(page.getByLabel('Result limit').first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Recreate database' })).toBeEnabled()
   // The limit's control is beside its text, not under it.
-  const [limitText, limitSave] = [(await page.getByText('The most rows a page\'s table reads at once').boundingBox())!, (await page.locator('.env-work').getByRole('button', { name: 'Save' }).boundingBox())!]
+  const [limitText, limitSave] = [(await page.getByText('The most rows a page\'s table reads at once').boundingBox())!, (await page.locator('[data-slot=section-column]').getByRole('button', { name: 'Save' }).boundingBox())!]
   expect(limitSave.x).toBeGreaterThan(limitText.x + limitText.width)
   // In a column as wide as Settings', starting right beside the list.
-  const [column, area] = [(await deployed.boundingBox())!, (await page.locator('.env-work').boundingBox())!]
+  const [column, area] = [(await deployed.boundingBox())!, (await page.locator('[data-slot=section-column]').boundingBox())!]
   expect(column.width).toBeLessThanOrEqual(896)
   expect(column.x - area.x).toBeLessThanOrEqual(2)
   await page.screenshot({ path: test.info().outputPath('database.png') })

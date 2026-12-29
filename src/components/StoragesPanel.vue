@@ -24,6 +24,7 @@ import DraftNotice from './DraftNotice.vue'
 import EmptyState from './EmptyState.vue'
 import SaveBuildGroup from './SaveBuildGroup.vue'
 import SectionActions from './SectionActions.vue'
+import SectionColumn from './SectionColumn.vue'
 import SkeletonLines from './SkeletonLines.vue'
 import StorageLocationForm from './StorageLocationForm.vue'
 import StorageSettings from './StorageSettings.vue'
@@ -315,42 +316,42 @@ void load().then(readLocation)
       <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving" :save-disabled="!!blocked" @save="save" @discard="discard" />
     </SectionActions>
 
-    <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
-    <DraftNotice :draft="draft" what="the storages" class="shrink-0" @discard="discard" />
-    <Alert variant="warning" v-if="otherLocations.length" class="shrink-0"><Icon name="alert-triangle" /><AlertTitle>Unsaved locations in {{ otherLocations.join(', ') }} are saved too.</AlertTitle></Alert>
+    <SectionColumn>
+      <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
+      <DraftNotice :draft="draft" what="the storages" class="shrink-0" @discard="discard" />
+      <Alert variant="warning" v-if="otherLocations.length" class="shrink-0"><Icon name="alert-triangle" /><AlertTitle>Unsaved locations in {{ otherLocations.join(', ') }} are saved too.</AlertTitle></Alert>
 
-    <section v-if="here" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10" aria-label="Storage">
-      <div v-if="selected === appFiles" class="flex flex-col gap-4 p-6">
-        <div>
-          <h3 class="font-heading text-base font-medium">App files</h3>
-          <p class="mt-1 text-sm text-muted-foreground">The Project Database's own File Storage: where File properties keep files until they're given a storage. It's always there, with nothing to set up.</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${projectId}/files`"><Icon name="folders" />Files</RouterLink></Button>
-          <Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${projectId}/storage`"><Icon name="chart-pie" />Usage</RouterLink></Button>
-        </div>
-      </div>
-
-      <EmptyState v-else-if="!form" icon="server-2" title="No storages yet" class="mx-auto flex-none"
-        :description="inDevelopment ? 'Add a folder, a share or a bucket for the project to keep files in. Until then they\'re kept in App files.' : `Storages are added in Development, and come to ${envName} with promotion.`">
-        <Button v-if="canDefine" @click="add"><Icon name="plus" />New storage</Button>
-      </EmptyState>
-
-      <template v-else>
-        <div class="flex shrink-0 flex-wrap items-start justify-between gap-4 p-6 pb-4">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <h3 class="font-heading text-base font-medium break-all">{{ form.name.trim() || 'New storage' }}</h3>
-              <Badge :variant="form.managed ? 'info' : 'secondary'" :title="form.managed ? 'Only Gears and the app write it' : 'Managed elsewhere'">{{ form.managed ? 'Managed' : 'Connected' }}</Badge>
-              <Badge variant="outline" v-if="form.readOnly"><Icon name="lock" />Read-only</Badge>
-              <Badge variant="warning" v-if="view && !view.locationSet">No location in {{ envName }}</Badge>
-            </div>
-            <p v-if="form.description" class="mt-1 text-sm text-muted-foreground">{{ form.description }}</p>
+      <section v-if="here" class="flex flex-col rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10" aria-label="Storage">
+        <div v-if="selected === appFiles" class="flex flex-col gap-4 p-6">
+          <div>
+            <h3 class="font-heading text-base font-medium">App files</h3>
+            <p class="mt-1 text-sm text-muted-foreground">The Project Database's own File Storage: where File properties keep files until they're given a storage. It's always there, with nothing to set up.</p>
           </div>
-          <Button v-if="canDefine" variant="ghost" size="sm" class="text-destructive" :disabled="saving || !!working" @click="remove"><Spinner v-if="working === 'remove'" /><Icon v-else name="trash" />Remove</Button>
+          <div class="flex flex-wrap gap-2">
+            <Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${projectId}/files`"><Icon name="folders" />Files</RouterLink></Button>
+            <Button as-child variant="outline" size="sm"><RouterLink :to="`/projects/${projectId}/storage`"><Icon name="chart-pie" />Usage</RouterLink></Button>
+          </div>
         </div>
-        <div class="shrink-0 border-b px-6"><TabBar variant="line" v-model="tab" :items="tabs" /></div>
-        <div class="min-h-0 flex-1 overflow-y-auto">
+
+        <EmptyState v-else-if="!form" icon="server-2" title="No storages yet" class="mx-auto flex-none"
+          :description="inDevelopment ? 'Add a folder, a share or a bucket for the project to keep files in. Until then they\'re kept in App files.' : `Storages are added in Development, and come to ${envName} with promotion.`">
+          <Button v-if="canDefine" @click="add"><Icon name="plus" />New storage</Button>
+        </EmptyState>
+
+        <template v-else>
+          <div class="flex shrink-0 flex-wrap items-start justify-between gap-4 p-6 pb-4">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-heading text-base font-medium break-all">{{ form.name.trim() || 'New storage' }}</h3>
+                <Badge :variant="form.managed ? 'info' : 'secondary'" :title="form.managed ? 'Only Gears and the app write it' : 'Managed elsewhere'">{{ form.managed ? 'Managed' : 'Connected' }}</Badge>
+                <Badge variant="outline" v-if="form.readOnly"><Icon name="lock" />Read-only</Badge>
+                <Badge variant="warning" v-if="view && !view.locationSet">No location in {{ envName }}</Badge>
+              </div>
+              <p v-if="form.description" class="mt-1 text-sm text-muted-foreground">{{ form.description }}</p>
+            </div>
+            <Button v-if="canDefine" variant="ghost" size="sm" class="text-destructive" :disabled="saving || !!working" @click="remove"><Spinner v-if="working === 'remove'" /><Icon v-else name="trash" />Remove</Button>
+          </div>
+          <div class="shrink-0 border-b px-6"><TabBar variant="line" v-model="tab" :items="tabs" /></div>
           <fieldset :key="`${environment}:${selected}`" class="flex min-w-0 flex-col gap-4 p-6" :disabled="saving">
             <template v-if="tab === 'location' && view">
               <p v-if="!canEdit" class="text-sm">{{ view.locationSet ? `Its location is set in ${envName}.` : `It has no location in ${envName} yet: a Builder sets it.` }}</p>
@@ -392,8 +393,8 @@ void load().then(readLocation)
                 :was-managed="!!savedOf(selected!)?.storage.managed" :index-pipeline="(inDevelopment ? savedOf(selected!) : view)?.indexPipeline ?? null" :disabled="!canDefine" />
             </template>
           </fieldset>
-        </div>
-      </template>
-    </section>
+        </template>
+      </section>
+    </SectionColumn>
   </SectionLayout>
 </template>

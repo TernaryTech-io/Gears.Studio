@@ -19,6 +19,7 @@ import BuildLog from './BuildLog.vue'
 import DatabasePanel from './DatabasePanel.vue'
 import PromoteDialog from './PromoteDialog.vue'
 import SearchCard from './SearchCard.vue'
+import SectionColumn from './SectionColumn.vue'
 import TabBar from './TabBar.vue'
 import WorkerCard from './WorkerCard.vue'
 import { environmentIcon, selectEnvironment, session } from '../session'
@@ -225,7 +226,7 @@ async function promoted() {
       </div>
     </template>
 
-    <div class="env-work"><div class="env-column">
+    <SectionColumn>
       <Alert variant="destructive" v-if="error"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle></Alert>
 
       <div class="flex flex-wrap items-start justify-between gap-4">
@@ -361,18 +362,13 @@ async function promoted() {
           </div>
         </Card>
       </template>
-    </div></div>
+    </SectionColumn>
 
     <PromoteDialog v-if="plan" v-model:open="promoteOpen" :project-id="project.id" :target="selected" @promoted="promoted" />
   </SectionLayout>
 </template>
 
 <style scoped>
-/* It scrolls across the whole area; the column starts beside the list, as the Models' does,
-   and is as wide as Settings' (StudioPage's centered).
-   The 1px keeps the cards' outlines, which are drawn outside them, from being cut off. */
-.env-work { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 1px; }
-.env-column { display: flex; flex-direction: column; gap: 1rem; width: 100%; max-width: 56rem; }
 /* Labels and values, side by side. */
 .details { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.75rem 1rem; }
 @media (max-width: 40rem) { .details { grid-template-columns: 5.5rem minmax(0, 1fr); } }

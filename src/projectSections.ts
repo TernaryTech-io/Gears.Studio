@@ -81,15 +81,15 @@ export const sectionGroups: SectionGroup[] = [
     id: 'api', label: 'Api Builder', icon: 'api',
     sections: [
       {
-        id: 'api-endpoints', label: 'Api Endpoints', icon: 'route', editor: true,
+        id: 'api-endpoints', label: 'Api Endpoints', icon: 'route', centered: true, editor: true,
         description: 'Which models the app\'s API offers to service and user keys, and what they may do with each. The app\'s own pages aren\'t limited by these. Saved with the project\'s files, so they\'re promoted like them.'
       },
       {
-        id: 'api-keys', label: 'Api Keys', icon: 'key',
+        id: 'api-keys', label: 'Api Keys', icon: 'key', centered: true,
         description: 'Keys that call the app\'s API from outside the Studio, for the environment selected in the top bar. Each is shown once, when it\'s made.'
       },
       {
-        id: 'api-docs', label: 'Documentation', icon: 'file-description',
+        id: 'api-docs', label: 'Documentation', icon: 'file-description', centered: true,
         description: 'The API documentation of the environment selected in the top bar: what its Api Keys may do, to read, share or download as OpenAPI. Members read it here; once it\'s published, anyone with its address can.'
       }/*,
       {

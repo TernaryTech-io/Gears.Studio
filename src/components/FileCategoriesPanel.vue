@@ -28,6 +28,7 @@ import EmptyState from './EmptyState.vue'
 import FileGrantsEditor from './FileGrantsEditor.vue'
 import SaveBuildGroup from './SaveBuildGroup.vue'
 import SectionActions from './SectionActions.vue'
+import SectionColumn from './SectionColumn.vue'
 import SkeletonLines from './SkeletonLines.vue'
 
 const props = defineProps<{ projectId: string; canEdit: boolean; isOwner?: boolean }>()
@@ -347,91 +348,93 @@ async function save() {
       <SaveBuildGroup :project-id="projectId" :dirty="dirty" :busy="saving" @save="save" @discard="discard" />
     </SectionActions>
 
-    <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertDescription v-if="general.length"><p v-for="(message, i) in general" :key="i">{{ message }}</p></AlertDescription><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
-    <DraftNotice :draft="draft" what="the File Categories" class="shrink-0" @discard="discard" />
-    <Alert variant="warning" v-if="waiting.length" class="shrink-0"><Icon name="alert-triangle" /><AlertTitle>{{ `${waiting.join(', ')} ${waiting.length === 1 ? 'isn\'t' : 'aren\'t'} in a category yet.` }}</AlertTitle><AlertDescription>Every file type needs one, and the model can't be saved until then. Open a category and add {{ waiting.length === 1 ? 'it' : 'them' }} under File types.</AlertDescription></Alert>
+    <SectionColumn>
+      <Alert variant="destructive" v-if="error" class="shrink-0"><Icon name="alert-circle" /><AlertTitle>{{ error }}</AlertTitle><AlertDescription v-if="general.length"><p v-for="(message, i) in general" :key="i">{{ message }}</p></AlertDescription><AlertAction><Button variant="ghost" size="icon-xs" aria-label="Dismiss" @click="error = ''"><Icon name="x" /></Button></AlertAction></Alert>
+      <DraftNotice :draft="draft" what="the File Categories" class="shrink-0" @discard="discard" />
+      <Alert variant="warning" v-if="waiting.length" class="shrink-0"><Icon name="alert-triangle" /><AlertTitle>{{ `${waiting.join(', ')} ${waiting.length === 1 ? 'isn\'t' : 'aren\'t'} in a category yet.` }}</AlertTitle><AlertDescription>Every file type needs one, and the model can't be saved until then. Open a category and add {{ waiting.length === 1 ? 'it' : 'them' }} under File types.</AlertDescription></Alert>
 
-    <!-- The chosen category -->
-    <section v-if="ready" class="min-h-0 flex-auto overflow-y-auto rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10" aria-label="Category">
-      <EmptyState v-if="!selected" icon="category" title="No categories yet" class="m-auto"
-        description="A category groups file types, such as HR for Employment Contract, Review and Timesheet. Access to files is given by category.">
-        <Button v-if="canEdit" @click="add"><Icon name="plus" />New category</Button>
-      </EmptyState>
+      <!-- The chosen category -->
+      <section v-if="ready" class="rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10" aria-label="Category">
+        <EmptyState v-if="!selected" icon="category" title="No categories yet" class="m-auto"
+          description="A category groups file types, such as HR for Employment Contract, Review and Timesheet. Access to files is given by category.">
+          <Button v-if="canEdit" @click="add"><Icon name="plus" />New category</Button>
+        </EmptyState>
 
-      <fieldset v-else class="flex min-w-0 flex-col gap-6 p-6" :disabled="saving">
-        <div v-if="row" class="flex flex-col gap-4">
-          <div class="flex items-start gap-4">
-            <FormField label="Name" :error="issue('name')" class="min-w-0 flex-1" v-slot="{ attrs }">
-              <Input v-bind="attrs" v-model="row.name" :disabled="!canEdit" />
+        <fieldset v-else class="flex min-w-0 flex-col gap-6 p-6" :disabled="saving">
+          <div v-if="row" class="flex flex-col gap-4">
+            <div class="flex items-start gap-4">
+              <FormField label="Name" :error="issue('name')" class="min-w-0 flex-1" v-slot="{ attrs }">
+                <Input v-bind="attrs" v-model="row.name" :disabled="!canEdit" />
+              </FormField>
+              <Button v-if="canEdit" variant="ghost" size="icon-sm" class="mt-6" :aria-label="`Remove ${row.name}`" :disabled="row.fileTypes.length > 0"
+                :title="row.fileTypes.length ? 'It holds file types: give them another category first.' : 'Remove'" @click="remove"><Icon name="trash" /></Button>
+            </div>
+            <FormField label="Description" :error="issue('description')" v-slot="{ attrs }">
+              <Textarea v-bind="attrs" :model-value="row.description ?? ''" :rows="2" autoresize :disabled="!canEdit" placeholder="What it holds"
+                @update:model-value="v => row!.description = String(v ?? '').trim() ? String(v) : null" />
             </FormField>
-            <Button v-if="canEdit" variant="ghost" size="icon-sm" class="mt-6" :aria-label="`Remove ${row.name}`" :disabled="row.fileTypes.length > 0"
-              :title="row.fileTypes.length ? 'It holds file types: give them another category first.' : 'Remove'" @click="remove"><Icon name="trash" /></Button>
           </div>
-          <FormField label="Description" :error="issue('description')" v-slot="{ attrs }">
-            <Textarea v-bind="attrs" :model-value="row.description ?? ''" :rows="2" autoresize :disabled="!canEdit" placeholder="What it holds"
-              @update:model-value="v => row!.description = String(v ?? '').trim() ? String(v) : null" />
-          </FormField>
-        </div>
-        <div v-else class="flex flex-col gap-1">
-          <h2 class="flex items-center gap-2 text-base font-medium"><Icon :name="system ? 'lock' : 'category'" class="size-4 text-muted-foreground" />{{ selected.key }}</h2>
-          <p v-if="system" class="text-sm text-muted-foreground">{{ system.description }} Gears keeps this category: only its access can be changed.</p>
-          <p v-else-if="entry?.known" class="text-sm text-muted-foreground">{{ envName }} still has this category, though it was renamed or removed in Development. Promoting to {{ envName }} brings that change.</p>
-          <p v-else class="text-sm text-warning">{{ envName }} has no category by this name: it was renamed or removed, so these grants do nothing. Give them to its new name, then clear them.</p>
-        </div>
+          <div v-else class="flex flex-col gap-1">
+            <h2 class="flex items-center gap-2 text-base font-medium"><Icon :name="system ? 'lock' : 'category'" class="size-4 text-muted-foreground" />{{ selected.key }}</h2>
+            <p v-if="system" class="text-sm text-muted-foreground">{{ system.description }} Gears keeps this category: only its access can be changed.</p>
+            <p v-else-if="entry?.known" class="text-sm text-muted-foreground">{{ envName }} still has this category, though it was renamed or removed in Development. Promoting to {{ envName }} brings that change.</p>
+            <p v-else class="text-sm text-warning">{{ envName }} has no category by this name: it was renamed or removed, so these grants do nothing. Give them to its new name, then clear them.</p>
+          </div>
 
-        <section class="flex flex-col gap-3" aria-labelledby="category-access">
-          <div>
-            <h3 id="category-access" class="text-sm font-medium">Access in {{ envName }}</h3>
-            <p class="text-sm text-muted-foreground">
-              With no grants, roles alone decide. With grants, a Viewer or Editor needs one, to their role or a group, and their role must still allow it.
-              Builders and Owners aren't limited. Each environment has its own: switch it in the project menu.
-              {{ isOwner ? '' : 'Owners give access.' }}
-            </p>
-          </div>
-          <Alert variant="destructive" v-if="grantsError"><Icon name="alert-circle" /><AlertTitle>{{ grantsError }}</AlertTitle></Alert>
-          <SkeletonLines v-else-if="!grants" :lines="2" />
-          <Alert variant="info" v-else-if="!grants.available"><Icon name="info-circle" /><AlertTitle>{{ grants.message ?? 'Access needs the environment’s database.' }}</AlertTitle></Alert>
-          <p v-else-if="!entry" class="text-sm">{{ envName }} doesn't have this category yet. Promote it there, then give access.</p>
-          <template v-else>
-            <FileGrantsEditor :key="`${environment}:${selected.key}`" v-model="chosenGrants" :project-id="projectId" :environment="environment" :environment-name="envName"
-              :can-edit="!!isOwner && canEdit" :known="entry.known" />
-            <p v-if="chosenGrants.length" class="text-sm text-muted-foreground">Holds are kept now and enforced once Records Management comes.</p>
-          </template>
-          <p v-if="otherAccess.length" class="text-sm text-warning">Unsaved access changes in {{ otherAccess.join(', ') }} are saved too.</p>
-        </section>
+          <section class="flex flex-col gap-3" aria-labelledby="category-access">
+            <div>
+              <h3 id="category-access" class="text-sm font-medium">Access in {{ envName }}</h3>
+              <p class="text-sm text-muted-foreground">
+                With no grants, roles alone decide. With grants, a Viewer or Editor needs one, to their role or a group, and their role must still allow it.
+                Builders and Owners aren't limited. Each environment has its own: switch it in the project menu.
+                {{ isOwner ? '' : 'Owners give access.' }}
+              </p>
+            </div>
+            <Alert variant="destructive" v-if="grantsError"><Icon name="alert-circle" /><AlertTitle>{{ grantsError }}</AlertTitle></Alert>
+            <SkeletonLines v-else-if="!grants" :lines="2" />
+            <Alert variant="info" v-else-if="!grants.available"><Icon name="info-circle" /><AlertTitle>{{ grants.message ?? 'Access needs the environment’s database.' }}</AlertTitle></Alert>
+            <p v-else-if="!entry" class="text-sm">{{ envName }} doesn't have this category yet. Promote it there, then give access.</p>
+            <template v-else>
+              <FileGrantsEditor :key="`${environment}:${selected.key}`" v-model="chosenGrants" :project-id="projectId" :environment="environment" :environment-name="envName"
+                :can-edit="!!isOwner && canEdit" :known="entry.known" />
+              <p v-if="chosenGrants.length" class="text-sm text-muted-foreground">Holds are kept now and enforced once Records Management comes.</p>
+            </template>
+            <p v-if="otherAccess.length" class="text-sm text-warning">Unsaved access changes in {{ otherAccess.join(', ') }} are saved too.</p>
+          </section>
 
-        <section v-if="row || system" class="flex flex-col gap-3" aria-labelledby="category-types">
-          <div>
-            <h3 id="category-types" class="text-sm font-medium">File types</h3>
-            <p class="text-sm text-muted-foreground">{{ system ? "The system's own, which stay here." : 'Each file type is in one category. The file types themselves are made in Data Models.' }}</p>
-          </div>
-          <ul v-if="system" class="flex list-none flex-col divide-y rounded-lg border">
-            <li v-for="type in system.fileTypes" :key="type" class="flex items-center gap-2 px-3 py-2 text-sm"><Icon name="file" class="size-4 text-muted-foreground" />{{ typeLabel(type) }}</li>
-          </ul>
-          <template v-else-if="row">
-            <SelectMenu v-if="canEdit && addable.length" searchable :model-value="undefined" :items="addable" placeholder="Add a file type…" search-placeholder="Search…" aria-label="Add a file type"
-              :disabled="saving" @update:model-value="v => v && place(v as string, row!.key)" />
-            <ul v-if="types.length" class="flex list-none flex-col divide-y rounded-lg border">
-              <li v-for="{ type, to, from } in types" :key="type" class="flex min-h-11 flex-wrap items-center gap-2 px-3 py-1.5 text-sm" :aria-label="type">
-                <Icon name="file" class="size-4 shrink-0 text-muted-foreground" />
-                <span :class="['min-w-0 truncate font-medium', to !== null && 'text-muted-foreground line-through']">{{ type }}</span>
-                <span v-if="to !== null" class="text-sm text-muted-foreground">Moves to {{ to }} when you save</span>
-                <span v-else-if="from !== null" class="text-sm text-muted-foreground">{{ from ? `Moves here from ${nameOf(from)} when you save` : 'Added when you save' }}</span>
-                <div v-if="canEdit" class="ms-auto flex items-center gap-2">
-                  <Button v-if="to !== null" variant="ghost" size="sm" @click="place(type, row!.key)">Undo</Button>
-                  <template v-else-if="moving === type">
-                    <SelectMenu class="w-48" :model-value="row.key" :items="targets" :aria-label="`Category of ${type}`" @update:model-value="v => place(type, v as string | undefined)" />
-                    <Button variant="ghost" size="sm" @click="moving = null">Cancel</Button>
-                  </template>
-                  <Button v-else variant="outline" size="sm" :aria-label="`Edit ${type}`" :disabled="rows.length < 2" :title="rows.length < 2 ? 'Make another category to move it to.' : 'Give it another category'"
-                    @click="moving = type"><Icon name="pencil" />Edit</Button>
-                </div>
-              </li>
+          <section v-if="row || system" class="flex flex-col gap-3" aria-labelledby="category-types">
+            <div>
+              <h3 id="category-types" class="text-sm font-medium">File types</h3>
+              <p class="text-sm text-muted-foreground">{{ system ? "The system's own, which stay here." : 'Each file type is in one category. The file types themselves are made in Data Models.' }}</p>
+            </div>
+            <ul v-if="system" class="flex list-none flex-col divide-y rounded-lg border">
+              <li v-for="type in system.fileTypes" :key="type" class="flex items-center gap-2 px-3 py-2 text-sm"><Icon name="file" class="size-4 text-muted-foreground" />{{ typeLabel(type) }}</li>
             </ul>
-            <p v-else class="text-sm text-muted-foreground">None yet.</p>
-          </template>
-        </section>
-      </fieldset>
-    </section>
+            <template v-else-if="row">
+              <SelectMenu v-if="canEdit && addable.length" searchable :model-value="undefined" :items="addable" placeholder="Add a file type…" search-placeholder="Search…" aria-label="Add a file type"
+                :disabled="saving" @update:model-value="v => v && place(v as string, row!.key)" />
+              <ul v-if="types.length" class="flex list-none flex-col divide-y rounded-lg border">
+                <li v-for="{ type, to, from } in types" :key="type" class="flex min-h-11 flex-wrap items-center gap-2 px-3 py-1.5 text-sm" :aria-label="type">
+                  <Icon name="file" class="size-4 shrink-0 text-muted-foreground" />
+                  <span :class="['min-w-0 truncate font-medium', to !== null && 'text-muted-foreground line-through']">{{ type }}</span>
+                  <span v-if="to !== null" class="text-sm text-muted-foreground">Moves to {{ to }} when you save</span>
+                  <span v-else-if="from !== null" class="text-sm text-muted-foreground">{{ from ? `Moves here from ${nameOf(from)} when you save` : 'Added when you save' }}</span>
+                  <div v-if="canEdit" class="ms-auto flex items-center gap-2">
+                    <Button v-if="to !== null" variant="ghost" size="sm" @click="place(type, row!.key)">Undo</Button>
+                    <template v-else-if="moving === type">
+                      <SelectMenu class="w-48" :model-value="row.key" :items="targets" :aria-label="`Category of ${type}`" @update:model-value="v => place(type, v as string | undefined)" />
+                      <Button variant="ghost" size="sm" @click="moving = null">Cancel</Button>
+                    </template>
+                    <Button v-else variant="outline" size="sm" :aria-label="`Edit ${type}`" :disabled="rows.length < 2" :title="rows.length < 2 ? 'Make another category to move it to.' : 'Give it another category'"
+                      @click="moving = type"><Icon name="pencil" />Edit</Button>
+                  </div>
+                </li>
+              </ul>
+              <p v-else class="text-sm text-muted-foreground">None yet.</p>
+            </template>
+          </section>
+        </fieldset>
+      </section>
+    </SectionColumn>
   </SectionLayout>
 </template>
