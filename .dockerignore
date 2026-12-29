@@ -1,0 +1,9 @@
+.git
+.gitea/
+.github/
+.vite/
+dist/
+e2e/
+eng/
+node_modules/
+Dockerfile

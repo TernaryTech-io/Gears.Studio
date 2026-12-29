@@ -1,0 +1,91 @@
+# The Studio's site, and the way to the server. What goes to the server is what GearsServer.cs maps
+# (the same list as vite.config.ts's proxy, and what Vite leaves out: /scim and /hooks): a new address
+# there needs a line here, or the Studio answers it with its own page.
+
+upstream gears_server {
+    zone gears_server 64k;
+    # resolve: looked up again as it changes, so the server's container can be replaced or start later.
+    server ${GEARS_SERVER} resolve;
+}
+resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+
+# A proxy in front is believed only when it's GEARS_TRUSTED_PROXY. $remote_addr is then the client's.
+set_real_ip_from ${GEARS_TRUSTED_PROXY};
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+geo $realip_remote_addr $behind_proxy {
+    default 0;
+    ${GEARS_TRUSTED_PROXY} 1;
+}
+map "$behind_proxy:$http_x_forwarded_proto" $public_scheme {
+    default $scheme;
+    "1:https" https;
+    "1:http" http;
+}
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' '';
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+    absolute_redirect off;
+    root /usr/share/nginx/html;
+
+    include /etc/nginx/mime.types;
+    types {
+        text/javascript mjs;
+        application/manifest+json webmanifest;
+        font/ttf ttf;
+    }
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript text/javascript application/json application/manifest+json image/svg+xml application/wasm;
+
+    # ---- To the server. These hold for every location below that passes on, and has none of its own.
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $public_scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    # The server limits uploads itself. Nothing is held back: AI answers are streamed.
+    client_max_body_size 0;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_connect_timeout 10s;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+
+    location ^~ /api/ { proxy_pass http://gears_server; }
+    location ^~ /scim/ { proxy_pass http://gears_server; }
+    location ^~ /hooks/ { proxy_pass http://gears_server; }
+    # An environment's app. /apps itself is the Studio's page.
+    location ~* ^/apps/[^/]+/[^/]+ { proxy_pass http://gears_server; }
+    # An environment's API, for Api Keys: /{environment}/api/{interface}/{model}.
+    location ~* ^/[a-z][a-z0-9-]*/api(/|$) { proxy_pass http://gears_server; }
+    # Published API documentation's downloads. /docs/{environment}/{stub} is the Studio's page.
+    location ~* ^/docs/[^/]+/[^/]+/openapi\.(json|yaml)$ { proxy_pass http://gears_server; }
+
+    # ---- The site
+    # Checked for changes each time; a stale service worker would stay in charge.
+    location ~ ^/(index\.html|offline\.html|sw\.js|manifest\.webmanifest)$ {
+        add_header Cache-Control no-cache;
+    }
+    # A file that isn't there is a 404, never the page.
+    location ~ \.[^/]+$ { try_files $uri =404; }
+    # The pages that approve the CLI are never shown in another site's frame, where a click on Allow
+    # could be stolen.
+    location ^~ /cli/ {
+        add_header Cache-Control no-cache;
+        add_header X-Frame-Options DENY;
+        add_header Content-Security-Policy "frame-ancestors 'none'";
+        rewrite ^ /index.html break;
+    }
+    # Everything else is a page of the Studio's (a single-page app).
+    location / {
+        try_files $uri /index.html;
+    }
+}

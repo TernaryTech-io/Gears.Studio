@@ -1,0 +1,24 @@
+# Releases every merge to main: once it builds, its commit is tagged with the next version (v0.1.1).
+# The tag is mirrored to GitHub, whose workflow publishes the Docker image. See eng/release.sh.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -- --outDir dist
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Tag the version
+        run: bash eng/release.sh
