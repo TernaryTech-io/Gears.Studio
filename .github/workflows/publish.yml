@@ -1,0 +1,55 @@
+# Publishes the Docker image to GitHub Packages. Gitea's build tags every merge to main with its version
+# (v0.1.1); when the tag is mirrored here, this builds that commit as
+# ghcr.io/ternarytech-io/gears.studio:0.1.1 and :latest.
+name: Publish Docker image
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:      # to run a release again, choose its tag under "Use workflow from"
+
+permissions:
+  contents: read
+  packages: write
+
+# One at a time, so an older release never finishes last and takes latest.
+concurrency:
+  group: publish-docker
+
+jobs:
+  publish:
+    if: github.server_url == 'https://github.com' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$GITHUB_REF_NAME isn't a release (v0.1.1)."; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"      # image names are lower case
+          tags="$image:$version"
+          # Only the highest release is latest, so running an older one again doesn't take it.
+          newest=$(git tag | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          [ "$newest" != "$GITHUB_REF_NAME" ] || tags="$tags,$image:latest"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.version.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
