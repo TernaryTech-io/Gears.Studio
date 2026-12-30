@@ -7,7 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { api, errorText, type ConnectionTest, type DatabaseKind, type DataSourceModel, type VaultSecret } from '../api'
 import { maskConnection } from '../connectionStrings'
-import { accessItems, databaseMissing, providerLabels, secretDescription, settingsDescription } from '../dataSources'
+import { accessItems, connectsTo, databaseMissing, isApiSource, providerLabels, secretDescription, settingsDescription } from '../dataSources'
 import { changeDraft } from '../modelDraft'
 import { environmentName, session } from '../session'
 import {
@@ -168,12 +168,12 @@ async function save() {
     </div>
 
     <Alert variant="warning" v-if="vaultMessage"><Icon name="alert-triangle" /><AlertTitle>{{ environmentName(session.environment) }}'s Vault can't be read yet.</AlertTitle><AlertDescription>{{ vaultMessage }}</AlertDescription></Alert>
-    <Alert variant="warning" v-else-if="!hasValue"><Icon name="alert-triangle" /><AlertTitle>{{ environmentName(session.environment) }} has no {{ word }} yet.</AlertTitle><AlertDescription>Set it to test the connection and read the database.</AlertDescription></Alert>
-    <Alert variant="success" v-if="tested"><Icon name="circle-check" /><AlertTitle>{{ `Connected${tested.database ? ` to ${tested.database}` : ''} in ${tested.milliseconds} ms.` }}</AlertTitle><AlertDescription v-if="tested.serverVersion">{{ providerLabels[database.provider] }} {{ tested.serverVersion }}</AlertDescription></Alert>
+    <Alert variant="warning" v-else-if="!hasValue"><Icon name="alert-triangle" /><AlertTitle>{{ environmentName(session.environment) }} has no {{ word }} yet.</AlertTitle><AlertDescription>Set it to test the connection and read its tables.</AlertDescription></Alert>
+    <Alert variant="success" v-if="tested"><Icon name="circle-check" /><AlertTitle>{{ `Connected${tested.database ? ` to ${tested.database}` : ''} in ${tested.milliseconds} ms.` }}</AlertTitle><AlertDescription v-if="tested.serverVersion">{{ database.provider === 'Api' ? `It has ${tested.serverVersion}.` : `${providerLabels[database.provider]} ${tested.serverVersion}` }}</AlertDescription></Alert>
     <Alert variant="destructive" v-if="testError"><Icon name="alert-circle" /><AlertTitle>Gears couldn't connect.</AlertTitle><AlertDescription>{{ testError }}</AlertDescription></Alert>
 
     <DataList>
-      <DataListItem label="Database" :value="providerLabels[database.provider]" />
+      <DataListItem :label="isApiSource(source) ? 'API' : 'Database'" :value="connectsTo(source)" />
       <DataListItem label="Access" :value="database.readOnly ? 'Read-only' : 'Read and write'" />
       <DataListItem label="Vault secret"><code class="min-w-0 break-words">{{ database.secret }}</code><Badge v-if="hasValue" variant="success">Set</Badge></DataListItem>
       <DataListItem v-if="database.connector" label="Connects through" :value="kind?.name ?? database.connector" />

@@ -60,13 +60,16 @@ export function storageMissing(form: StorageForm, kinds: StorageKind[]): string[
 /** A location's settings, as its kind describes them. */
 export type LocationValues = Record<string, unknown>
 
-/**
- * The settings a location's form shows: each always, or while the setting it depends on shows and
- * has one of its values (any set value when it names none). A OneDrive's form has no Site; a
- * SharePoint one no User.
- */
+/** The settings a location's form shows. A OneDrive's form has no Site; a SharePoint one no User. */
 export function locationFields(view: StorageView, values: LocationValues): NodeSettingField[] {
-  const fields = view.kind?.settings ?? []
+  return shownFields(view.kind?.settings ?? [], values)
+}
+
+/**
+ * The settings a form shows: each always, or while the setting it depends on shows and has one of
+ * its values (any set value when it names none).
+ */
+export function shownFields(fields: NodeSettingField[], values: Record<string, unknown>): NodeSettingField[] {
   const shows = (f: NodeSettingField, depth = 0): boolean => {
     if (!f.when) return true
     const other = fields.find(x => x.name.toLowerCase() === f.when!.setting.toLowerCase())
@@ -75,6 +78,11 @@ export function locationFields(view: StorageView, values: LocationValues): NodeS
     return f.when.values.length ? f.when.values.some(v => v.toLowerCase() === value.toLowerCase()) : !!value && value.toLowerCase() !== 'none'
   }
   return fields.filter(f => shows(f))
+}
+
+/** The settings before one in its form, which its picker's choices can depend on. */
+export function fieldsBefore(fields: NodeSettingField[], field: NodeSettingField): string[] {
+  return fields.slice(0, fields.findIndex(f => f.name === field.name)).map(f => f.name)
 }
 
 /** The required settings a location doesn't have yet, by label. */

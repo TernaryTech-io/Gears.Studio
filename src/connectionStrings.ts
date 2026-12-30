@@ -308,7 +308,9 @@ const cosmos: ConnectionForm = {
 
 export const connectionForms: Record<DatabaseProvider, ConnectionForm> = {
   PgSql: postgres, MsSql: sqlServer, MySql: mySql, Sqlite: sqlite, LiteDb: liteDb, MongoDb: mongo,
-  DuckDb: duckDb, Snowflake: snowflake, Cosmos: cosmos
+  DuckDb: duckDb, Snowflake: snowflake, Cosmos: cosmos,
+  // An API has no connection string: its connector's settings are filled in (ConnectorDatabaseForm).
+  Api: { fields: [], build: () => '', parse: () => ({}) }
 }
 
 /** A database name in the provider's usual casing: "Online Shop" → online_shop, or OnlineShop for SQL Server. */

@@ -6,6 +6,7 @@
 // Database, and each environment's connection string is in its Vault.
 import { toIdentifier, toTitleCase } from './casing'
 import type { SelectOption } from '@ternarytech-io/gears-ui'
+import { shownFields } from './storageForm'
 import type { CsvSettings, DatabaseKind, DatabaseProvider, DataSourceKind, DataSourceLoad, DataSourceModel, DataSourceSheet, ModelDocument, PropertyModel, RecordModel, RelationModel, XlsxSettings } from './api'
 
 export const defaultCsvSettings = (): CsvSettings => ({
@@ -21,7 +22,38 @@ export const kindLabels: Record<DataSourceKind, string> = { Csv: 'CSV file', Xls
 /** The databases a Database Data Source can connect to, as people know them. */
 export const providerLabels: Record<DatabaseProvider, string> = {
   MsSql: 'SQL Server', PgSql: 'PostgreSQL', MySql: 'MySQL', Sqlite: 'SQLite', DuckDb: 'DuckDB', Snowflake: 'Snowflake',
-  MongoDb: 'MongoDB', LiteDb: 'LiteDB', Cosmos: 'Azure Cosmos DB'
+  MongoDb: 'MongoDB', LiteDb: 'LiteDB', Cosmos: 'Azure Cosmos DB',
+  Api: 'API'
+}
+
+/** The API Data Sources Gears has connectors for, offered (and explained) before their connector is added. */
+export const apiKinds = [
+  { kind: 'GoogleSheets', name: 'Google Sheets', icon: 'brand-google', connector: 'Google Drive', package: 'Gears.Connectors.GoogleDrive', sheets: true,
+    description: 'A spreadsheet in Google Drive: each sheet is a table.' },
+  { kind: 'Excel', name: 'Excel', icon: 'file-type-xls', connector: 'OneDrive and SharePoint', package: 'Gears.Connectors.Microsoft365', sheets: true,
+    description: 'A workbook in OneDrive or SharePoint, read and written live: each sheet is a table.' },
+  { kind: 'Supabase', name: 'Supabase', icon: 'brand-supabase', connector: 'Supabase', package: 'Gears.Connectors.Supabase', sheets: false,
+    description: 'A Supabase project: its database\'s tables and views.' }
+]
+const apiKind = (source: DataSourceModel | null | undefined) => {
+  const key = source?.database?.connector?.toLowerCase()
+  return key ? apiKinds.find(k => k.kind.toLowerCase() === key) : undefined
+}
+
+/** Whether a data source is an API's: one Gears knows, or any whose tables a connector opens. */
+export function isApiSource(source: DataSourceModel | null | undefined) {
+  return source?.database?.provider === 'Api' || !!apiKind(source)
+}
+
+/** What a data source connects to, by name: "SQL Server", "Google Sheets". */
+export function connectsTo(source: DataSourceModel) {
+  return apiKind(source)?.name
+    ?? (source.database?.provider === 'Api' ? toTitleCase(source.database.connector ?? '') || 'API' : source.database ? providerLabels[source.database.provider] ?? source.database.provider : '')
+}
+
+/** What a data source's tables are called: a spreadsheet's sheets, a document database's collections, or tables. */
+export function tablesWord(source: DataSourceModel | null | undefined): 'sheets' | 'collections' | 'tables' {
+  return apiKind(source)?.sheets ? 'sheets' : isDocumentProvider(source?.database?.provider) ? 'collections' : 'tables'
 }
 
 /** Whether a database keeps documents (MongoDB, LiteDB, Azure Cosmos DB): collections (containers), read by sampling, whose documents embed others. */
@@ -34,20 +66,21 @@ export function relationKindLabel(kind: RelationModel['kind']) {
   return ({ HasOne: 'Has one', HasMany: 'Has many', EmbedsOne: 'Embeds one', EmbedsMany: 'Embeds a list of' } as const)[kind]
 }
 
-/** What a data source is, for lists: the file's kind, or the database's provider. */
+/** What a data source is, for lists: the file's kind, the API, or the database's provider. */
 export function sourceLabel(source: DataSourceModel) {
-  return source.kind === 'Database' && source.database ? `${providerLabels[source.database.provider] ?? source.database.provider} database` : kindLabels[source.kind]
+  return source.kind === 'Database' && source.database ? isApiSource(source) ? connectsTo(source) : `${connectsTo(source)} database` : kindLabels[source.kind]
 }
 
 /** A data source's icon in lists. */
 export function sourceIcon(source: DataSourceModel) {
-  return source.kind === 'Database' ? 'database-share' : 'file-spreadsheet'
+  return source.kind === 'Database' ? apiKind(source)?.icon ?? (isApiSource(source) ? 'api' : 'database-share') : 'file-spreadsheet'
 }
 
-/** The Vault secret a new database's connection string goes in: "CRM Database" → CrmDatabase.ConnectionString (as the server's rule). */
-export function defaultSecret(name: string) {
+/** The Vault secret a new database's connection string goes in: "CRM Database" → CrmDatabase.ConnectionString (as the server's rule); an API's settings, in CrmDatabase.Connection. */
+export function defaultSecret(name: string, api = false) {
   const pascal = toIdentifier(name)
-  return pascal ? `${pascal}.ConnectionString` : 'ConnectionString'
+  const what = api ? 'Connection' : 'ConnectionString'
+  return pascal ? `${pascal}.${what}` : what
 }
 
 /** What a data source's Vault secret says it is. */
@@ -76,7 +109,9 @@ export const connectionExamples: Record<DatabaseProvider, string> = {
   MongoDb: 'mongodb://gears_reader:…@crm.example.com:27017/crm',
   LiteDb: 'Filename=C:\\data\\crm.db',
   // The account's connection string, with the database added.
-  Cosmos: 'AccountEndpoint=https://crm.documents.azure.com:443/;AccountKey=…;Database=crm'
+  Cosmos: 'AccountEndpoint=https://crm.documents.azure.com:443/;AccountKey=…;Database=crm',
+  // An API has none: its connector's settings.
+  Api: ''
 }
 
 /** The Project Database's value in the Data Source selects (a select treats an empty value as no choice). */
@@ -209,7 +244,7 @@ export function staleReasons(load: DataSourceLoad, source: DataSourceModel | und
 /** What a connector's database still needs before it can connect: its required settings (by label), and its credential. */
 export function databaseMissing(kind: DatabaseKind, settings: Record<string, unknown>, credential: string | null | undefined): string[] {
   return [
-    ...kind.settings.filter(f => f.required && (settings[f.name] === undefined || settings[f.name] === null || String(settings[f.name]).trim() === ''))
+    ...shownFields(kind.settings, settings).filter(f => f.required && (settings[f.name] === undefined || settings[f.name] === null || String(settings[f.name]).trim() === ''))
       .map(f => f.label),
     ...(kind.credentials && !credential ? ['a credential'] : [])
   ]

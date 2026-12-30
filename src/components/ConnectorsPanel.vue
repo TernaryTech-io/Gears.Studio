@@ -44,7 +44,7 @@ function provides(connector: ConnectorInfo) {
   const parts: string[] = []
   if (connector.credentials.length) parts.push(connector.credentials.length === 1 ? 'Credentials' : `${connector.credentials.length} credential shapes`)
   for (const storage of connector.storages) parts.push(`Storage: ${storage.name}`)
-  for (const database of connector.databases ?? []) parts.push(`Database: ${database.name} (${database.provider})`)
+  for (const database of connector.databases ?? []) parts.push(database.api ? `API data source: ${database.name}` : `Database: ${database.name} (${database.provider})`)
   if (connector.nodeTypes.length) parts.push(`${connector.nodeTypes.length} ${connector.nodeTypes.length === 1 ? 'node' : 'nodes'}`)
   if (connector.options.length) parts.push(`${connector.options.length} ${connector.options.length === 1 ? 'picker' : 'pickers'}`)
   return parts

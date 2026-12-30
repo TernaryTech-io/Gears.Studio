@@ -14,6 +14,7 @@ import MappingGrid, { type MapEntry } from './MappingGrid.vue'
 import NamedRows from './NamedRows.vue'
 import FlowExpressionInput from './FlowExpressionInput.vue'
 import OptionPicker from './OptionPicker.vue'
+import { fieldsBefore } from '../../storageForm'
 import CodeField from '../pages/CodeField.vue'
 import { STRIDE } from './layout'
 import { api, type FilterGroup, type NodeSettingField, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type PipelineNode, type QuerySource, type RecordModel } from '../../api'
@@ -88,7 +89,8 @@ function pickItems(f: NodeSettingField) {
 /** The data sources a setting takes: of its kinds, when it names some. */
 const sourcesFor = (f: NodeSettingField) => {
   const kinds = (f.kinds ?? '').split(',').map(k => k.trim()).filter(Boolean)
-  return (props.choices?.dataSources ?? []).filter(s => !kinds.length || kinds.includes(s.kind))
+  // An API Data Source is an External API step's; a real database behind an API (Supabase's) is an External Database step's too.
+  return (props.choices?.dataSources ?? []).filter(s => !kinds.length || kinds.includes(s.kind) || (!!s.api && kinds.includes('Api')))
 }
 /** The kinds a data source setting takes, in words: "CSV or XLSX". */
 const kindsText = (f: NodeSettingField) => (f.kinds ?? '').split(',').map(k => k.trim().toUpperCase()).filter(Boolean).join(' or ') || 'any'
@@ -460,7 +462,7 @@ function moveStage(index: number, by: number) {
               @update:model-value="v => setSetting(f.name, v || undefined)" />
           </FormField>
           <FormField v-else-if="f.picks === 'option' && f.source" :label="f.label" :description="f.description ?? undefined" :required="f.required">
-            <OptionPicker :project-id="projectId" :source="f.source" :settings="(node?.settings ?? {}) as Record<string, unknown>"
+            <OptionPicker :key="`${node?.id}:${f.name}`" :project-id="projectId" :source="f.source" :settings="(node?.settings ?? {}) as Record<string, unknown>" :after="fieldsBefore(fields, f)"
               :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :label="f.label"
               @update:model-value="v => setSetting(f.name, v || undefined)" />
           </FormField>

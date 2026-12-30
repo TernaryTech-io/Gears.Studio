@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import { Alert, AlertDescription, AlertTitle, FormField, Icon, Input, SelectMenu, Switch } from '@ternarytech-io/gears-ui'
 import type { EnvironmentSlug, StorageView } from '../api'
 import { environmentName } from '../session'
-import { locationFields, type LocationValues } from '../storageForm'
+import { fieldsBefore, locationFields, type LocationValues } from '../storageForm'
 import OptionPicker from './pipelines/OptionPicker.vue'
 
 const props = defineProps<{ projectId: string; environment: EnvironmentSlug; storage: StorageView }>()
@@ -37,7 +37,7 @@ function choiceItems(options: string[] | null | undefined) {
         @update:model-value="v => set(f.name, v)" /><span>{{ f.label }}<span class="block text-sm text-muted-foreground">{{ f.description ?? undefined }}</span></span></label>
       <FormField v-else :label="f.label" :required="f.required" :description="f.description ?? undefined" v-slot="{ attrs }">
         <OptionPicker v-if="f.picks === 'option' && f.source" :project-id="projectId" :environment="environment" :source="f.source"
-          :settings="pickSettings" :label="f.label" :model-value="(values[f.name] as string | undefined) ?? ''"
+          :settings="pickSettings" :after="fieldsBefore(fields, f)" :label="f.label" :model-value="(values[f.name] as string | undefined) ?? ''"
           @update:model-value="v => set(f.name, v)" />
         <SelectMenu v-else-if="f.type === 'choice'" :model-value="(values[f.name] as string | undefined) ?? ''" :items="choiceItems(f.options)" :aria-label="f.label"
           @update:model-value="v => set(f.name, v)" />

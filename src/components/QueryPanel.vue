@@ -118,7 +118,9 @@ const maximized = ref(false)
 const source = computed(() => schema.value?.sources.find(s => s.name === sourceName.value))
 const dialectNames: Record<string, string> = {
   PostgreSql: 'PostgreSQL', SqlServer: 'SQL Server', MySql: 'MySQL', Sqlite: 'SQLite', MongoDb: 'MongoDB', LiteDb: 'LiteDB',
-  DuckDb: 'DuckDB', Snowflake: 'Snowflake', Cosmos: 'Azure Cosmos DB'
+  DuckDb: 'DuckDB', Snowflake: 'Snowflake', Cosmos: 'Azure Cosmos DB',
+  // An API's tables: read whole, and filtered and sorted by Gears.
+  Memory: 'queried in memory'
 }
 const dialect = computed(() => dialectNames[schema.value?.dialect ?? ''] ?? schema.value?.dialect ?? '')
 const languageName = computed(() => schema.value?.language === 'json' ? 'JSON' : 'SQL')
