@@ -29,7 +29,7 @@ import {
 } from '../propertyKinds'
 import { session } from '../session'
 import { apiAddress, apiBase, interfaceSegment } from '../apiAddress'
-import { addToProjectDatabase, copyDiffers, draftModel, isDocumentProvider, projectCopyOf, projectDatabase, shapesList, updateCopy, relationKindLabel, sourceColumns, sourceIcon, sourceInterface, sourceLabel } from '../dataSources'
+import { addToProjectDatabase, copyDiffers, draftModel, isDocumentProvider, projectCopyOf, projectDatabase, shapesList, updateCopy, relationKindLabel, sourceColumns, sourceIcon, sourceInterface, sourceLabel, tablesWord } from '../dataSources'
 import { clearDraft as clearStoredDraft, normalize, readDraft as readStoredDraft, writeDraft as storeDraft, type Draft } from '../modelDraft'
 import { useModelSave } from '../modelSave'
 import SaveBuildGroup from './SaveBuildGroup.vue'
@@ -181,6 +181,7 @@ const canAddModel = computed(() => canEdit.value && !(selectedSource.value && (s
 const addModelTitle = computed(() => !selectedSource.value || canAddModel.value ? undefined
   : selectedSource.value.kind === 'Database' ? (documentSource.value
     ? 'A document database\'s models are its collections, and the parts their documents embed, read from the database itself.'
+    : tablesWord(selectedSource.value) === 'sheets' ? 'Its models are the spreadsheet\'s sheets, picked in External Data Sources.'
     : 'A database\'s models are its tables and views, read from the database itself.')
   : selectedSource.value.kind === 'Xlsx' ? 'Every sheet of the workbook has a model.' : 'A CSV file has one model.')
 watch(source, () => {
@@ -887,7 +888,7 @@ const slideoverOpen = computed({
     </template>
     <template v-if="mode === 'models'" #panel>
       <p v-if="!sourceModels.length && selectedSource?.kind === 'Database'" class="p-4 text-sm text-muted-foreground">
-        No models yet. Pick its tables and views in
+        No models yet. Pick its {{ tablesWord(selectedSource) === 'tables' ? 'tables and views' : tablesWord(selectedSource) }} in
         <RouterLink class="link" :to="{ path: `/projects/${projectId}/sources`, query: { source: selectedSource.name, tab: 'tables' } }">External Data Sources</RouterLink>.
       </p>
       <p v-else-if="!sourceModels.length && selectedSource" class="p-4 text-sm text-muted-foreground">
@@ -912,8 +913,8 @@ const slideoverOpen = computed({
           Each keeps its collection's and fields' names, so models and properties can be renamed freely.
         </template>
         <template v-else>
-          Its models implement <code>{{ sourceInterface(selectedSource.name) }}</code> and read its tables and views live,
-          {{ selectedSource.database?.readOnly ? 'read-only' : 'read and written' }}. Each keeps its table's and columns' names, so models and properties can be renamed freely.
+          Its models implement <code>{{ sourceInterface(selectedSource.name) }}</code> and read its {{ tablesWord(selectedSource) === 'sheets' ? 'sheets' : 'tables and views' }} live,
+          {{ selectedSource.database?.readOnly ? 'read-only' : 'read and written' }}. Each keeps its {{ tablesWord(selectedSource) === 'sheets' ? 'sheet' : 'table' }}'s and columns' names, so models and properties can be renamed freely.
         </template>
       </p>
       <p v-else-if="selectedSource" class="px-4 pb-4 text-sm text-muted-foreground">

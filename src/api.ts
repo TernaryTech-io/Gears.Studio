@@ -435,9 +435,9 @@ export interface ModelDocument {
 export type DataSourceKind = 'Csv' | 'Xlsx' | 'Database'
 /**
  * The providers a Database Data Source can use: SQL databases (DuckDB and Snowflake among them), and the document databases
- * MongoDB, LiteDB and Azure Cosmos DB. DuckDB, Snowflake and Cosmos DB are only for these, never a project's own database (`Provider`).
+ * MongoDB, LiteDB and Azure Cosmos DB. `Api` is an API whose tables a connector opens (a spreadsheet's sheets). DuckDB, Snowflake and Cosmos DB are only for these, never a project's own database (`Provider`).
  */
-export type DatabaseProvider = 'MsSql' | 'PgSql' | 'MySql' | 'Sqlite' | 'DuckDb' | 'Snowflake' | 'MongoDb' | 'LiteDb' | 'Cosmos'
+export type DatabaseProvider = 'MsSql' | 'PgSql' | 'MySql' | 'Sqlite' | 'DuckDb' | 'Snowflake' | 'MongoDb' | 'LiteDb' | 'Cosmos' | 'Api'
 /** A Database Data Source's connection: each environment's connection string is in its Vault, under `secret`. */
 export interface DatabaseConnection {
   provider: DatabaseProvider
@@ -624,6 +624,8 @@ export interface StorageLocation { storage: string; kind: string; settings: Reco
 export interface DatabaseKind {
   kind: string; name: string; description: string | null; provider: DatabaseProvider; credentials: string | null; settings: NodeSettingField[]
   connector: string | null
+  /** Listed with the API Data Sources (Google Sheets, Excel, Supabase), not the databases. */
+  api?: boolean
 }
 /** A connector: an outside system's credentials, storages, databases, options and nodes. `shipped` ones come with Gears. */
 /** A kind of search engine a connector connects: `kind` is what Index for search's Engine holds; `credentials`, its shapes' keys. */
@@ -1063,7 +1065,8 @@ export interface StepResult {
   items: StepItem[]; total: number; writes: { model: string; inserted: number; updated: number }[]; log: string[]; milliseconds: number
 }
 export interface PipelineChoices {
-  models: RecordModel[]; dataSources: { name: string; kind: DataSourceKind }[]; files: string[]
+  /** `api`: an API Data Source (Google Sheets, Excel, Supabase), which an External API step reads. */
+  models: RecordModel[]; dataSources: { name: string; kind: DataSourceKind; api?: boolean }[]; files: string[]
   /** Development's Vault secrets, by name. */
   secrets?: string[]
   /** Development's credentials, by name, with their shapes' keys. */
@@ -1095,6 +1098,8 @@ export interface NodeTypeInfo {
   workerOnly?: boolean
   /** The key of the connector it's part of. */
   connector?: string | null
+  /** An installed connector's, which the server runs: workflows have it too. */
+  onServer?: boolean
 }
 export type NodeKind = 'Ai' | 'App' | 'Transform' | 'Flow' | 'Core' | 'HumanReview' | 'Trigger'
 /** A node package at the commit: its node types, and whether a Worker has been built with it to list them. */

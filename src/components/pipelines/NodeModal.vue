@@ -77,8 +77,8 @@ const title = computed(() => node.value?.name || info.value?.name || node.value?
 const tab = ref('parameters')
 watch(() => props.nodeId, () => { tab.value = 'parameters' })
 
-/** Gears' own node types run here; a developer's (and Code, built into the Worker) only in the Worker. */
-const executable = computed(() => !!info.value?.standard && !info.value.workerOnly)
+/** Gears' own node types and an installed connector's run here; a developer's (and Code, built into the Worker) only in the Worker. */
+const executable = computed(() => (!!info.value?.standard || !!info.value?.onServer) && !info.value.workerOnly)
 const whyNot = computed(() => info.value?.workerOnly
   ? 'Its code is built into the Worker: start a run to see what it does. Its compile errors show with its parameters.'
   : 'It\'s your own node type: run the pipeline in the Worker to see what it does.')

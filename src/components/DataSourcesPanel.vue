@@ -15,7 +15,9 @@
 // whether it's read-only, and opens its tables after.
 // A connector's database kind (`ConnectorDatabaseForm`) connects instead from its settings and
 // a Vault credential: the environment's settings are kept in the Vault secret, and the server
-// resolves the connection from them (Connectors-Plan.md, C4).
+// resolves the connection from them (Connectors-Plan.md, C4). An API Data Source (Google Sheets,
+// Excel, Supabase) is always one of these, connected live like a database: its tables (a
+// spreadsheet's sheets) are picked on its Tables tab. Its connector has to be in the project.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, Checkbox, ChoiceGroup, DataTable, FileUpload, FormField, Icon, Input, InputGroup, InputGroupAddon, InputGroupInput, InputTags, LabeledSeparator, PanelList, SectionLayout, SelectMenu, Spinner, Switch, Textarea, type PanelListItem, type SelectOption, useToast } from '@ternarytech-io/gears-ui'
@@ -33,9 +35,9 @@ import DataSourceFileInfo from './DataSourceFileInfo.vue'
 import DataSourceTables from './DataSourceTables.vue'
 import { toIdentifier } from '../casing'
 import {
-  accessItems, addToProjectDatabase, databaseMissing,
-  defaultCsvSettings, defaultSecret, defaultXlsxSettings, draftModel, isDocumentProvider, isSecretName, previewBytes, providerLabels, secretDescription, settingsDescription, sourceIcon, sourceInterface, sourceLabel,
-  textProperty, uniqueName
+  accessItems, addToProjectDatabase, apiKinds, connectsTo, databaseMissing,
+  defaultCsvSettings, defaultSecret, defaultXlsxSettings, draftModel, isSecretName, previewBytes, providerLabels, secretDescription, settingsDescription, sourceIcon, sourceInterface, sourceLabel,
+  tablesWord, textProperty, uniqueName
 } from '../dataSources'
 import { changeDraft, currentDocument, draftVersion } from '../modelDraft'
 import { useModelSave } from '../modelSave'
@@ -92,12 +94,16 @@ async function loadSecrets() {
 }
 /** The connectors' database kinds the environment knows (none when its Worker hasn't described them). */
 const databaseKinds = ref<DatabaseKind[]>([])
+/** Read once, or tried: a kind that's missing can be said to be. */
+const kindsRead = ref(false)
 async function loadDatabaseKinds() {
   try {
     const known = await api.connectors(props.projectId, session.environment)
     databaseKinds.value = known.connectors.flatMap(c => c.databases ?? [])
   } catch {
     databaseKinds.value = []
+  } finally {
+    kindsRead.value = true
   }
 }
 function databaseKind(key: string | null | undefined) {
@@ -120,7 +126,7 @@ const rows = computed<Row[]>(() => (current.value?.dataSources ?? []).map(source
 // ---- The list, in the panel, and the one chosen: `?source=`, else the first ----
 const search = ref('')
 const shortLabel = (source: DataSourceModel) => source.kind === 'Database' && source.database
-  ? providerLabels[source.database.provider] ?? source.database.provider : source.kind.toUpperCase()
+  ? connectsTo(source) : source.kind.toUpperCase()
 const items = computed<PanelListItem<string>[]>(() => rows.value
   .filter(r => r.source.name.toLowerCase().includes(search.value.trim().toLowerCase()))
   .map(r => ({ value: r.source.name, label: r.source.name, icon: sourceIcon(r.source), trailing: shortLabel(r.source), title: r.source.description ?? undefined })))
@@ -135,7 +141,7 @@ const tabs = computed<TabItem[]>(() => {
   if (!row) return []
   if (row.source.kind === 'Database') return [
     { label: 'Connection', value: 'connection' },
-    ...(props.canEdit ? [{ label: isDocumentProvider(row.source.database?.provider) ? 'Collections' : 'Tables', value: 'tables', badge: row.models.filter(m => !m.embedded).length || undefined }] : [])
+    ...(props.canEdit ? [{ label: { sheets: 'Sheets', collections: 'Collections', tables: 'Tables' }[tablesWord(row.source)], value: 'tables', badge: row.models.filter(m => !m.embedded).length || undefined }] : [])
   ]
   return [{ label: 'File', value: 'file' }, ...(props.canEdit ? [{ label: 'Data', value: 'data' }] : [])]
 })
@@ -182,7 +188,7 @@ async function uploadFile(source: string, chosen: File) {
 
 async function remove(row: Row) {
   const kept = row.source.kind === 'Database'
-    ? `the database isn't touched, and its connection ${row.source.database?.connector ? 'settings stay' : 'string stays'} in each environment's Vault (${row.source.database?.secret}).`
+    ? `${tablesWord(row.source) === 'sheets' ? 'the spreadsheet' : 'the database'} isn't touched, and its connection ${row.source.database?.connector ? 'settings stay' : 'string stays'} in each environment's Vault (${row.source.database?.secret}).`
     : 'files stay in each environment\'s database.'
   if (!confirm(`Remove ${row.source.name} and its models from the draft? Saving removes them from the project; ${kept}`)) return
   await changeDraft(props.projectId, document => {
@@ -196,7 +202,9 @@ async function remove(row: Row) {
 const creating = computed(() => route.query.new !== undefined)
 type Family = 'File' | 'Database' | 'Api'
 const family = ref<Family>('File')
-const steps = computed<StepItem[]>(() => family.value === 'Database'
+/** Connected live (a database or an API), rather than a file uploaded. */
+const isLive = computed(() => family.value !== 'File')
+const steps = computed<StepItem[]>(() => isLive.value
   ? [
       { title: 'Kind', description: 'Where the data comes from' },
       { title: 'Connection', description: 'How Gears reaches it' },
@@ -222,11 +230,17 @@ const finishing = ref(false)
 // A database's connection: a connection string, or a connector's database kind (`through`) with its settings and credential.
 const provider = ref<DatabaseProvider>('MsSql')
 const through = ref('')
-const throughKind = computed(() => databaseKind(through.value))
+/** The API picked: a connector's kind that gives Gears its tables. */
+const apiPicked = ref(apiKinds[0]!.kind)
+const throughKind = computed(() => databaseKind(family.value === 'Api' ? apiPicked.value : through.value))
+/** What the wizard connects to, by name, and the provider it's read with. */
+const target = computed(() => family.value === 'Api'
+  ? throughKind.value?.name ?? apiKinds.find(k => k.kind === apiPicked.value)?.name ?? apiPicked.value : providerLabels[provider.value])
+const isSpreadsheet = computed(() => family.value === 'Api' && !!apiKinds.find(k => k.kind === apiPicked.value)?.sheets)
 const throughSettings = ref<Record<string, unknown>>({})
 const throughCredential = ref('')
 /** The connectors' database kinds for the provider picked. */
-const providerKinds = computed(() => databaseKinds.value.filter(k => k.provider === provider.value))
+const providerKinds = computed(() => databaseKinds.value.filter(k => !k.api && k.provider === provider.value))
 const throughItems = computed<SelectOption<string>[]>(() => [
   { value: '', label: 'A connection string', description: 'Each environment\'s connection string, kept in its Vault.' },
   ...providerKinds.value.map(k => ({ value: k.kind, label: k.name, description: k.description ?? `From the ${k.connector} connector.` }))
@@ -237,13 +251,13 @@ watch(provider, () => {
   connectionString.value = ''
   tested.value = null
 })
-watch(through, () => { throughSettings.value = {}; tested.value = null })
+watch([through, apiPicked, () => family.value === 'Api'], () => { throughSettings.value = {}; throughCredential.value = ''; tested.value = null })
 const connectionString = ref('')
 const readOnly = ref(true)
 const tested = ref<ConnectionTest | null>(null)
 const secret = ref('')
 const secretEdited = ref(false)
-watch(name, value => { if (!secretEdited.value) secret.value = defaultSecret(value.trim()) })
+watch([name, () => family.value === 'Api'], ([value, isApi]) => { if (!secretEdited.value) secret.value = defaultSecret(value.trim(), isApi) })
 const secretError = computed(() => secret.value.trim() && !isSecretName(secret.value.trim())
   ? 'Start with a letter; use letters, digits, dots, dashes, underscores and colons.' : '')
 /** The Vault secret the connection string goes in, when it's there already: its value is replaced. */
@@ -275,6 +289,7 @@ watch(creating, open => {
   file.value = null
   provider.value = 'MsSql'
   through.value = ''
+  apiPicked.value = apiKinds[0]!.kind
   throughSettings.value = {}
   throughCredential.value = ''
   connectionString.value = ''
@@ -287,10 +302,19 @@ watch(creating, open => {
   void loadDatabaseKinds()
 }, { immediate: true })
 
+/** The APIs: the ones Gears has connectors for, then any other the project's connectors give. */
+const apiItems = computed<SelectOption<string>[]>(() => [
+  ...apiKinds.map(k => ({ value: k.kind, label: k.name, icon: k.icon, description: k.description })),
+  ...databaseKinds.value.filter(k => k.api && !apiKinds.some(a => a.kind.toLowerCase() === k.kind.toLowerCase()))
+    .map(k => ({ value: k.kind, label: k.name, icon: 'api', description: k.description ?? `From the ${k.connector} connector.` }))
+])
+/** The connector the API picked needs, when the environment doesn't have it. */
+const apiLacks = computed(() => family.value === 'Api' && kindsRead.value && !throughKind.value ? apiKinds.find(k => k.kind === apiPicked.value) ?? null : null)
+
 const familyItems: SelectOption<Family>[] = [
   { value: 'File', label: 'File Based', description: 'A file you upload, such as a CSV or a spreadsheet, read as data.' },
   { value: 'Database', label: 'External Database', description: 'A live connection to another database, such as a CRM\'s: read-only, or read and written.' },
-  { value: 'Api', label: 'API Data Source', description: 'Coming soon: another application\'s API.', disabled: true }
+  { value: 'Api', label: 'API Data Source', description: 'A live connection to Google Sheets, Excel or Supabase: read-only, or read and written.' }
 ]
 const kindItems: SelectOption<DataSourceKind>[] = [
   { value: 'Csv', label: 'CSV', description: 'Comma-separated (or tab, semicolon, …) text, one row per record.' },
@@ -410,9 +434,9 @@ const nameError = computed(() => {
   return ''
 })
 /** The connection is filled in: a connection string, or the connector's settings and credential. */
-const connectionReady = computed(() => throughKind.value
+const connectionReady = computed(() => family.value === 'Api' && !throughKind.value ? false : throughKind.value
   ? databaseMissing(throughKind.value, throughSettings.value, throughCredential.value).length === 0 : !!connectionString.value.trim())
-const ready = computed(() => !!name.value.trim() && !nameError.value && (family.value === 'Database'
+const ready = computed(() => !!name.value.trim() && !nameError.value && (isLive.value
   ? connectionReady.value && !!secret.value.trim() && !secretError.value
   : kind.value === 'Xlsx'
   ? !!workbook.value && !workbook.value.error && chosenSheets.value.length > 0
@@ -425,7 +449,7 @@ async function finishDatabase() {
     name: name.value.trim(), originalName: null, description: description.value.trim() || null, kind: 'Database',
     csv: null, fileName: null, columns: [],
     database: {
-      provider: provider.value, readOnly: readOnly.value, secret: secret.value.trim(),
+      provider: family.value === 'Api' ? throughKind.value!.provider : provider.value, readOnly: readOnly.value, secret: secret.value.trim(),
       ...(throughKind.value ? { connector: throughKind.value.kind, credential: throughCredential.value || null } : {})
     }
   }
@@ -438,7 +462,7 @@ async function finishDatabase() {
       await api.setSecret(props.projectId, session.environment, source.database!.secret, secretDescription(source.name), connectionString.value.trim())
     await changeDraft(props.projectId, document => { document.dataSources.push(source) })
     toast.add({
-      title: `${source.name} is in the Models draft.`, color: 'success', icon: 'database-share',
+      title: `${source.name} is in the Models draft.`, color: 'success', icon: sourceIcon(source),
       description: `Its connection ${throughKind.value ? 'settings are' : 'string is'} in ${environmentName(session.environment)}'s Vault. Save to add it to the project.`
     })
     await load()
@@ -460,7 +484,7 @@ async function refreshSecrets() {
 }
 
 async function finish() {
-  if (ready.value && family.value === 'Database') return finishDatabase()
+  if (ready.value && isLive.value) return finishDatabase()
   if (!ready.value || !file.value) return
   finishing.value = true
   error.value = ''
@@ -526,7 +550,7 @@ async function finish() {
 
     <section v-if="listed && current" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card text-card-foreground ring-1 ring-foreground/10">
       <EmptyState v-if="!selected" icon="plug-connected" title="No data sources yet" class="mx-auto flex-none"
-        description="A data source brings in data from outside the project's database, such as a CSV file or another database. Its models are built in Models like any other.">
+        description="A data source brings in data from outside the project's database, such as a CSV file, another database or a Google spreadsheet. Its models are built in Models like any other.">
         <Button v-if="canEdit" @click="start"><Icon name="plus" />New data source</Button>
       </EmptyState>
       <template v-else>
@@ -587,25 +611,42 @@ async function finish() {
           <ChoiceGroup v-model="provider" :items="providerItems" variant="cards" :columns="2" legend="Database" />
           <ChoiceGroup v-if="providerKinds.length" v-model="through" :items="throughItems" variant="cards" :columns="2" legend="How it connects" />
         </template>
+        <template v-else>
+          <ChoiceGroup v-model="apiPicked" :items="apiItems" variant="cards" :columns="3" legend="API" />
+          <Alert variant="info" v-if="apiLacks"><Icon name="plug" /><AlertTitle>{{ `${apiLacks.name} needs the ${apiLacks.connector} connector.` }}</AlertTitle>
+            <AlertDescription>
+              This project doesn't have it yet. An administrator installs <code>{{ apiLacks.package }}</code> for this Gears, in Settings › Connectors;
+              then add it to the project, in <RouterLink class="link" :to="{ path: `/projects/${projectId}/settings`, query: { tab: 'connectors' } }">Project Settings › Connectors</RouterLink>.
+            </AlertDescription></Alert>
+        </template>
         <div class="flex justify-between">
           <Button variant="ghost" @click="cancel">Cancel</Button>
-          <Button :disabled="family === 'Api'" @click="step = 1">Next<Icon name="arrow-right" /></Button>
+          <Button :disabled="family === 'Api' && !throughKind" @click="step = 1">Next<Icon name="arrow-right" /></Button>
         </div>
       </div>
 
-      <div v-else-if="step === 1 && family === 'Database'" class="flex flex-col gap-6">
+      <div v-else-if="step === 1 && isLive" class="flex flex-col gap-6">
         <div>
           <h3 class="mb-1">Connection</h3>
           <p class="text-muted-foreground">
-            How Gears reaches the {{ providerLabels[provider] }} database from {{ environmentName(session.environment) }}. Each environment has its own
-            connection string; the others are set from this page when you switch to them. Gears never changes the database's tables.
+            <template v-if="family === 'Api'">
+              How Gears reaches {{ target }} from {{ environmentName(session.environment) }}. Each environment has its own connection, such as a
+              copy to develop with; the others are set from this page when you switch to them.
+            </template>
+            <template v-else>
+              How Gears reaches the {{ target }} database from {{ environmentName(session.environment) }}. Each environment has its own
+              connection string; the others are set from this page when you switch to them. Gears never changes the database's tables.
+            </template>
           </p>
         </div>
         <ConnectorDatabaseForm v-if="throughKind" v-model:settings="throughSettings" v-model:credential="throughCredential"
           :project-id="projectId" :kind="throughKind" :secrets="secrets" @tested="r => tested = r" @credential-added="refreshSecrets" />
         <ConnectionStringField v-else v-model="connectionString" :project-id="projectId" :provider="provider" @tested="r => tested = r" />
         <ChoiceGroup v-model="access" :items="accessItems" variant="cards" :columns="2" legend="Access" />
-        <p class="text-sm text-muted-foreground">
+        <p v-if="isSpreadsheet && !readOnly" class="text-sm text-muted-foreground">
+          The app adds, changes and deletes whole rows. Its columns, and what else is in the spreadsheet, stay as they are.
+        </p>
+        <p v-else-if="family === 'Database'" class="text-sm text-muted-foreground">
           For a read-only connection, a login that can only read is safest. Seeing the tables needs only a login that reads the database's catalog.
         </p>
         <div class="flex justify-between">
@@ -699,19 +740,19 @@ async function finish() {
         </div>
       </div>
 
-      <div v-else-if="family === 'Database'" class="flex flex-col gap-6">
+      <div v-else-if="isLive" class="flex flex-col gap-6">
         <div>
           <h3 class="mb-1">Details</h3>
           <p class="text-muted-foreground">
-            Its tables and views become models in Models, read from the database itself. {{ readOnly ? 'Read-only' : 'Read and write' }},
-            on {{ providerLabels[provider] }}.
+            {{ isSpreadsheet ? 'The sheets you pick next become models in Models.' : 'The tables and views you pick next become models in Models, read from the database itself.' }}
+            {{ readOnly ? 'Read-only' : 'Read and write' }}, on {{ target }}.
           </p>
         </div>
         <div class="grid grid-cols-12 gap-4">
           <div class="col-span-12 md:col-span-6">
             <FormField label="Name" required :error="nameError"
               :description="name.trim() && !nameError ? `Its models implement ${sourceInterface(name)}.` : 'Also names the record interface of its models.'" v-slot="{ attrs }">
-              <Input v-bind="attrs" v-model="name" required maxlength="60" placeholder="CRM Database" />
+              <Input v-bind="attrs" v-model="name" required maxlength="60" :placeholder="family === 'Api' ? 'Sales Leads' : 'CRM Database'" />
             </FormField>
           </div>
           <div class="col-span-12 md:col-span-6">
@@ -722,7 +763,7 @@ async function finish() {
           <div class="col-span-12 md:col-span-6">
             <FormField label="Vault secret" required :error="secretError"
               :description="`Holds each environment's connection ${throughKind ? 'settings' : 'string'}. Every environment uses this name, with its own value.`" v-slot="{ attrs }">
-              <Input v-bind="attrs" v-model="secret" class="font-mono" maxlength="100" placeholder="CrmDatabase.ConnectionString"
+              <Input v-bind="attrs" v-model="secret" class="font-mono" maxlength="100" :placeholder="defaultSecret(family === 'Api' ? 'Sales Leads' : 'CRM Database', family === 'Api')"
                 @update:model-value="secretEdited = true" />
             </FormField>
           </div>
@@ -733,7 +774,7 @@ async function finish() {
         </div>
         <div class="flex justify-between">
           <Button variant="outline" @click="step = 1"><Icon name="arrow-left" />Back</Button>
-          <Button :disabled="!ready || !!vaultMessage" @click="finish"><Spinner v-if="finishing" /><Icon v-else name="check" />Add the database</Button>
+          <Button :disabled="!ready || !!vaultMessage" @click="finish"><Spinner v-if="finishing" /><Icon v-else name="check" />{{ family === 'Api' ? 'Add the data source' : 'Add the database' }}</Button>
         </div>
       </div>
 

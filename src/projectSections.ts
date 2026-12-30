@@ -38,7 +38,7 @@ export const sectionGroups: SectionGroup[] = [
       },
       {
         id: 'sources', label: 'External Data Sources', icon: 'plug-connected', workspace: true,
-        description: 'Data from outside the Project Database: files now, other databases and APIs later. The model of each is built in Models.'
+        description: 'Data from outside the Project Database: files, other databases, and APIs such as Google Sheets. The model of each is built in Models.'
       },
       { id: 'code', label: 'Code', icon: 'code', workspace: true }
     ]

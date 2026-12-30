@@ -27,6 +27,7 @@ import {
   type NodeCatalogInfo, type PipelineChoices, type StepState, type PipelineDefinition, type PipelineIssue, type PipelineSet, type WorkflowRunInfo,
   type PipelineRunDetail, type PipelineRunSummary, type WorkItemStatus, type HeldCount, type RunEventInfo
 } from '../api'
+import { isApiSource } from '../dataSources'
 import { environmentName, session } from '../session'
 import PipelineCanvas from './pipelines/PipelineCanvas.vue'
 import PipelineInspector from './pipelines/PipelineInspector.vue'
@@ -73,7 +74,7 @@ async function loadChoices() {
   ])
   choices.value = {
     models: model?.document.models ?? [],
-    dataSources: (model?.document.dataSources ?? []).map(s => ({ name: s.name, kind: s.kind })),
+    dataSources: (model?.document.dataSources ?? []).map(s => ({ name: s.name, kind: s.kind, api: isApiSource(s) })),
     files: [...new Set(files.map(f => f.fileName))].sort(),
     converters: converters.map(c => ({ name: c.name, output: c.output })),
     secrets: (vault?.secrets ?? []).map(v => v.name).sort(),
@@ -101,8 +102,8 @@ const canvas = ref<InstanceType<typeof PipelineCanvas> | null>(null)
 const isDevelopment = computed(() => session.environment === 'development')
 const readOnly = computed(() => !props.canEdit || !isDevelopment.value)
 const environment = computed(() => environmentName(session.environment))
-// A workflow runs on the server, which has only Gears' own node types.
-const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || (t.standard && !t.workerOnly)))
+// A workflow runs on the server, which has Gears' own node types and the installed connectors'.
+const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || ((t.standard || t.onServer) && !t.workerOnly)))
 const dirty = computed(() => !!pipeline.value && (savedName.value === null || JSON.stringify(pipeline.value) !== JSON.stringify(loaded.value)))
 
 // Ask AI (AI-Studio-Plan step 4): for workflows, in Development, a chat that works on them. It

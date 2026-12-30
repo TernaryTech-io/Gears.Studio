@@ -8,7 +8,7 @@
 import { computed, ref, watch } from 'vue'
 import { api, errorText, type DataSourceModel, type ModelDocument, type SchemaTable } from '../api'
 import { changeDraft } from '../modelDraft'
-import { isDocumentProvider, providerLabels } from '../dataSources'
+import { connectsTo, isApiSource, isDocumentProvider, tablesWord as wordFor } from '../dataSources'
 import { environmentName, session } from '../session'
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, Icon, InputGroup, InputGroupAddon, InputGroupInput, Spinner } from '@ternarytech-io/gears-ui'
 
@@ -26,7 +26,8 @@ const added = ref<string[]>([])
 
 /** A document database's collections, or a SQL database's tables, in words. */
 const documents = computed(() => isDocumentProvider(props.source.database?.provider))
-const tablesWord = computed(() => documents.value ? 'collections' : 'tables')
+const tablesWord = computed(() => wordFor(props.source))
+const isApi = computed(() => isApiSource(props.source))
 
 const keyOf = (schema: string | null | undefined, name: string) => `${(schema ?? '').toLowerCase()}.${name.toLowerCase()}`
 const shown = (t: { schema: string | null; name: string }) => t.schema ? `${t.schema}.${t.name}` : t.name
@@ -48,7 +49,7 @@ async function read() {
   } catch (e) {
     if (mine !== asked) return
     tables.value = []
-    error.value = errorText(e, 'The database\'s tables couldn\'t be read.')
+    error.value = errorText(e, `Its ${tablesWord.value} couldn't be read.`)
   } finally {
     if (mine === asked) loading.value = false
   }
@@ -75,7 +76,7 @@ function all(on: boolean) {
   chosen.value = on ? [...new Set([...chosen.value, ...keys])] : chosen.value.filter(k => !keys.includes(k))
 }
 function describe(t: SchemaTable) {
-  const parts = documents.value ? [`${t.columns} fields`, t.view ? 'view' : 'collection'] : [`${t.columns} columns`, t.view ? 'view' : 'table']
+  const parts = documents.value ? [`${t.columns} fields`, t.view ? 'view' : 'collection'] : [`${t.columns} columns`, t.view ? 'view' : tablesWord.value.slice(0, -1)]
   if (!t.keyed) parts.push('no key: read-only')
   return parts.join(' · ') + (t.comment ? ` — ${t.comment}` : '')
 }
@@ -111,11 +112,12 @@ async function add() {
 <template>
   <div class="flex flex-col gap-4">
     <p class="text-sm text-muted-foreground">
-      Read live from {{ environmentName(session.environment) }}'s {{ source.database ? providerLabels[source.database.provider] : '' }} database.
+      Read live from {{ environmentName(session.environment) }}'s {{ connectsTo(source) }}{{ isApi ? '' : ' database' }}.
       <template v-if="documents">
         Each collection you pick becomes a model in the Models draft, read from a sample of its documents: its fields, its key (_id),
         its indexes, and its nested objects as embedded models, for you to review before saving.
       </template>
+      <template v-else-if="tablesWord === 'sheets'">Each sheet you pick becomes a model in the Models draft, with a property for each column of its header row, for you to review before saving.</template>
       <template v-else>Each table or view you pick becomes a model in the Models draft, with its keys, foreign keys and indexes, for you to review before saving.</template>
     </p>
 
@@ -124,7 +126,7 @@ async function add() {
       <InputGroup class="h-8 min-w-48 flex-1"><InputGroupAddon><Icon name="search" /></InputGroupAddon><InputGroupInput v-model="search" :placeholder="`Search ${tablesWord}…`" :aria-label="`Search ${tablesWord}`" /></InputGroup>
       <Button variant="ghost" size="sm" :disabled="!pickable.length" @click="all(true)">All</Button>
       <Button variant="ghost" size="sm" :disabled="!chosen.length" @click="all(false)">None</Button>
-      <Button variant="ghost" size="icon-sm" :disabled="loading" aria-label="Read the database again" title="Read the database again" @click="read"><Icon name="refresh" /></Button>
+      <Button variant="ghost" size="icon-sm" :disabled="loading" :aria-label="`Read the ${tablesWord} again`" :title="`Read the ${tablesWord} again`" @click="read"><Icon name="refresh" /></Button>
       <Button as-child variant="outline" size="sm"><RouterLink :to="{ path: `/projects/${projectId}/model`, query: { source: source.name } }"><Icon name="triangle-square-circle" />Open Models</RouterLink></Button>
       <Button size="sm" :disabled="!chosen.length || adding" @click="add"><Spinner v-if="adding" /><Icon v-else name="table-import" />{{ chosen.length ? `Read ${chosen.length} into models` : 'Read into models' }}</Button>
     </div>
@@ -138,7 +140,7 @@ async function add() {
         </ul>
       </AlertDescription></Alert>
     </template>
-    <div v-if="loading" class="flex items-center gap-2 text-muted-foreground text-sm"><Spinner /> Reading the database…</div>
+    <div v-if="loading" class="flex items-center gap-2 text-muted-foreground text-sm"><Spinner /> Reading the {{ tablesWord }}…</div>
     <template v-else-if="tables.length">
       <div class="flex flex-col gap-1">
         <template v-for="table in visible" :key="keyOf(table.schema, table.name)">
@@ -153,6 +155,6 @@ async function add() {
       </div>
       <p v-if="!visible.length" class="text-sm text-muted-foreground">No {{ tablesWord }} match.</p>
     </template>
-    <p v-else-if="!error" class="text-sm text-muted-foreground">The database has no {{ documents ? 'collections' : 'tables or views' }} this login can see.</p>
+    <p v-else-if="!error" class="text-sm text-muted-foreground">{{ tablesWord === 'sheets' ? 'It has no sheets with a header row.' : `The database has no ${documents ? 'collections' : 'tables or views'} this login can see.` }}</p>
   </div>
 </template>
