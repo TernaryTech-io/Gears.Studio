@@ -6,10 +6,11 @@
 // one that hasn't been executes it first); a first step runs once, with sample values if it's given
 // any. Execute step runs Gears' own node types on the server, as a dry run.
 import { computed, ref, watch } from 'vue'
-import { api, appStubOf, errorText, type TriggerItemsResult, type RunNodeProfile, type EnvironmentSlug, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkflowRunInfo, type WorkItemStatus } from '../../api'
+import { api, appStubOf, errorText, type TriggerItemsResult, type RunNodeProfile, type EnvironmentSlug, type HookListenInfo, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkflowRunInfo, type WorkItemStatus } from '../../api'
 import { session } from '../../session'
 import { memberPath } from '../pages/expressions'
 import PipelineInspector from './PipelineInspector.vue'
+import HookListen from './HookListen.vue'
 import StepItems, { type ShownItem } from './StepItems.vue'
 import RunItems from './RunItems.vue'
 import ItemPath from './ItemPath.vue'
@@ -49,7 +50,7 @@ const props = defineProps<{
 }>()
 const open = defineModel<boolean>('open', { default: false })
 /** Execute step: the node, and with several sources the one shown, whose items alone it runs over (Trigger-Models-Plan decision 10). */
-const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string }]; remove: [id: string]; 'update:sample': [text: string]; decided: [] }>()
+const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string }]; remove: [id: string]; 'update:sample': [text: string]; decided: []; called: [info: HookListenInfo] }>()
 /** The run item whose path the Output side shows, if one. */
 const pathItem = ref<string | null>(null)
 watch(() => [props.nodeId, props.run?.runId], () => { pathItem.value = null })
@@ -329,11 +330,13 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
             </Table>
             <div v-if="firstField" class="text-sm text-muted-foreground">The steps after it read these as <code>{{ '{' + '{ ' + firstField + ' }' + '}' }}</code>.</div>
           </div>
-          <div v-if="hookAddress && kind === 'workflow' && !readOnly" class="flex flex-col gap-2" data-testid="past-calls">
-            <Button variant="outline" size="sm" class="self-start" :aria-expanded="pastOpen" @click="showPastCalls"><Spinner v-if="pastLoading" /><Icon v-else name="history" />Use a past call</Button>
-            <template v-if="pastOpen && !pastLoading">
+          <div v-if="hookAddress && kind === 'workflow' && !readOnly && node" class="flex flex-wrap items-center gap-2">
+            <HookListen :key="node.id" :project-id="projectId" :pipeline="pipeline" :node-id="node.id" :sample="sample"
+              @called="info => emit('called', info)" @use="text => emit('update:sample', text)" />
+            <Button variant="outline" size="sm" :aria-expanded="pastOpen" @click="showPastCalls"><Spinner v-if="pastLoading" /><Icon v-else name="history" />Use a past call</Button>
+            <div v-if="pastOpen && !pastLoading" class="order-2 flex basis-full flex-col gap-2" data-testid="past-calls">
               <p v-if="pastError" class="text-sm text-destructive">{{ pastError }}</p>
-              <p v-else-if="!pastCalls.length" class="text-sm text-muted-foreground">No calls in Development yet. Save the workflow, call its address, and the call is listed here.</p>
+              <p v-else-if="!pastCalls.length" class="text-sm text-muted-foreground">No calls in Development yet. Save the workflow and call its address, and the call is listed here. Or listen for one, without saving.</p>
               <template v-if="pastCalls.length">
                 <p class="text-sm text-muted-foreground">Fills Starting values with what the call sent. They're saved in the project's repository, so take out anything private.</p>
                 <div class="flex flex-col rounded-lg border p-1">
@@ -343,7 +346,7 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
                   </button>
                 </div>
               </template>
-            </template>
+            </div>
           </div>
           <Alert v-if="notInCall.length" variant="warning" data-testid="not-in-call"><Icon name="alert-triangle" />
             <AlertTitle>{{ `A real call has no ${notInCall.slice(0, 3).join(', ')} at the top level.` }}</AlertTitle>

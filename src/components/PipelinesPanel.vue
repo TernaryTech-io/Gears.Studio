@@ -24,7 +24,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardHeader, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, SectionLayout, Spinner, Textarea, Tooltip, TooltipContent, TooltipTrigger, useToast, type PanelListItem } from '@ternarytech-io/gears-ui'
 import {
   api, errorText, formatDate,
-  type NodeCatalogInfo, type PipelineChoices, type StepState, type PipelineDefinition, type PipelineIssue, type PipelineSet, type WorkflowRunInfo,
+  type HookListenInfo, type NodeCatalogInfo, type PipelineChoices, type StepState, type PipelineDefinition, type PipelineIssue, type PipelineSet, type WorkflowRunInfo,
   type PipelineRunDetail, type PipelineRunSummary, type WorkItemStatus, type HeldCount, type RunEventInfo
 } from '../api'
 import { isApiSource } from '../dataSources'
@@ -675,6 +675,11 @@ function show(run: WorkflowRunInfo) {
   executions.value = next
   shownRun.value = run
 }
+/** A test call to a Web hook trigger that listened: its run, on the canvas. */
+function called(info: HookListenInfo) {
+  if (info.run) show(info.run)
+  if (runsOpen.value) loadRuns()
+}
 const runsOpen = ref(false)
 const runs = ref<WorkflowRunInfo[]>([])
 const runsLoading = ref(false)
@@ -1046,7 +1051,7 @@ async function packageAdded() {
       <NodeModal v-model:open="modalOpen" :pipeline="pipeline" :node-id="modalNode" :node-types="nodeTypes" :issues="issues" :read-only="readOnly"
         :choices="choices" :project-id="projectId" :executions="executions" :running="running" :input="modalInput" :kind="isWorkflow ? 'workflow' : 'pipeline'" :saved-name="savedName"
         :sample="modalNode ? samples[modalNode] ?? testDataText(modalNode) : ''" @update:sample="v => modalNode && setSample(modalNode, v)"
-        :run="modalRun" :can-decide="canEdit" @decided="decided" @execute="(id, from) => execute(id, 0, from)" @remove="removeFromModal" />
+        :run="modalRun" :can-decide="canEdit" @decided="decided" @called="called" @execute="(id, from) => execute(id, 0, from)" @remove="removeFromModal" />
 
       <!-- Run: the values it starts with -->
       <Dialog v-model:open="runOpen"><DialogContent class="sm:max-w-lg"><DialogHeader><DialogTitle>{{ `Run ${pipeline.name}` }}</DialogTitle><DialogDescription>{{ isWorkflow ? 'On Development, as it\'s drawn now. It writes for real.' : `In ${environment}'s Worker, as it was saved. It writes for real.` }}</DialogDescription></DialogHeader>

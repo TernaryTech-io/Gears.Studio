@@ -1061,6 +1061,11 @@ export interface WorkflowRunInfo {
   id: string; workflow: string; environment: string; trigger: string; status: 'Running' | 'Completed' | 'Failed'; startedBy: string | null
   started: string; finished: string | null; milliseconds: number | null; error: string | null; trace: WorkflowStepTrace[] | null
 }
+/** A Web hook trigger waiting for a test call, and what came of it: the call's values, its answer's status and its run. */
+export interface HookListenInfo {
+  token: string; path: string; state: 'Listening' | 'Running' | 'Done' | 'Expired'; expires: string; refused: { at: string; reason: string }[]
+  status: number | null; values: Record<string, unknown> | null; run: WorkflowRunInfo | null; error: string | null
+}
 /** An item's state as a step gets and gives it: its values, its shape, and its fields' results. */
 export interface StepState {
   values: Record<string, unknown>; shape?: string | null
@@ -2443,6 +2448,11 @@ export const api = {
     request<TriggerItemsResult>('POST', `/projects/${id}/automation/trigger-items`, ask),
   runWorkflow: (id: string, workflow: PipelineDefinition, values?: Record<string, unknown>) =>
     request<WorkflowRunInfo>('POST', `/projects/${id}/workflows/run`, { workflow, values }),
+  /** Listens for a test call to a Web hook trigger, for the workflow as it's drawn; then how it goes, and stopping it. */
+  listenForCall: (id: string, workflow: PipelineDefinition, node: string) =>
+    request<HookListenInfo>('POST', `/projects/${id}/workflows/listen`, { workflow, node }),
+  listening: (id: string, token: string) => request<HookListenInfo>('GET', `/projects/${id}/workflows/listen/${encodeURIComponent(token)}`),
+  stopListening: (id: string, token: string) => request<void>('DELETE', `/projects/${id}/workflows/listen/${encodeURIComponent(token)}`),
   /** A project's workflow runs, newest first, without their traces. */
   workflowRuns: (id: string, workflow?: string) =>
     request<WorkflowRunInfo[]>('GET', `/projects/${id}/workflows/runs` + (workflow ? `?workflow=${encodeURIComponent(workflow)}` : '')),

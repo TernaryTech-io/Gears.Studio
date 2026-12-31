@@ -29,6 +29,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:5180',
       '/apps': 'http://localhost:5180',
+      // Calls to workflows' web hooks, and test calls to one that's listening (/hooks-test).
+      '/hooks': 'http://localhost:5180',
       // An environment's API for Api Keys: /{environment}/api/{interface}/{model}.
       '^/[a-z][a-z0-9-]*/api/': 'http://localhost:5180',
       // Published API documentation's downloads; the page itself, /docs/{environment}/{stub}, is the Studio's.

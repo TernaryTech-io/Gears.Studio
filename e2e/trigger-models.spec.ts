@@ -116,6 +116,8 @@ async function serve(page: Page) {
   const asked: { count?: number; seed?: number; settings?: Record<string, unknown> }[] = []
   const saved: unknown[] = []
   const steps: { node: string; inputs: { values: Record<string, unknown> }[] }[] = []
+  /** Listening for a test call: what's asked for, and how it goes, which a test sets. */
+  const listening = { asked: [] as { workflow: { nodes: { id: string; settings: Record<string, unknown> }[] }; node: string }[], stopped: 0, now: {} as Record<string, unknown> }
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -147,6 +149,17 @@ async function serve(page: Page) {
       const body = request.postDataJSON() as { workflow: unknown }
       saved.push(body.workflow)
       return json(route, { commit: 'def', pipeline: body.workflow, issues: [] })
+    }
+    if (path === '/api/projects/p1/workflows/listen') {
+      listening.asked.push(request.postDataJSON())
+      listening.now = {}
+    }
+    if (path.startsWith('/api/projects/p1/workflows/listen')) {
+      if (request.method() === 'DELETE') {
+        listening.stopped++
+        return route.fulfill({ status: 204 })
+      }
+      return json(route, { token: 't0ken', path: 'hello', state: 'Listening', expires: at, refused: [], status: null, values: null, run: null, error: null, ...listening.now })
     }
     if (path === '/api/projects/p1/workflows/runs')
       return json(route, [call('r1', 'development', 'Web hook hello'), call('r2', 'production', 'Web hook hello'), call('r3', 'development', 'Manual')])
@@ -198,7 +211,7 @@ async function serve(page: Page) {
   })
   await page.setViewportSize({ width: 1440, height: 1000 })
   page.setDefaultTimeout(15_000)
-  return { asked, saved, steps }
+  return { asked, saved, steps, listening }
 }
 
 test('A Manual trigger picks its model, shows what it sends, and generates test data saved with the flow', async ({ page }) => {
@@ -435,6 +448,69 @@ test('A web hook shows what a call sends, takes a past call as its starting valu
   // And Respond's preview is that call's.
   await page.getByText('Answer', { exact: true }).first().dblclick()
   await expect(result).toContainText('"Hi Ada"')
+})
+
+test('A web hook listens for a test call, fills its starting values with it, and draws its run', async ({ page }) => {
+  const { listening } = await serve(page)
+  await page.goto('/projects/p1/workflows')
+  await page.getByRole('button', { name: 'hello', exact: true }).click()
+  const open = () => page.getByText('Called', { exact: true }).first().dblclick()
+  await open()
+  const dialog = page.getByRole('dialog')
+  const shown = dialog.getByTestId('listen')
+  const starting = dialog.getByRole('textbox', { name: /Starting values/ })
+
+  // The address is the server's, and a refused call says why.
+  await dialog.getByRole('button', { name: 'Listen for a call' }).click()
+  await expect(shown).toContainText('Waiting for a call (POST)')
+  await expect(shown.locator('code')).toHaveText(/\/hooks-test\/t0ken\/hello$/)
+  await expect(shown).toContainText('saved in the project\'s repository')
+  expect(listening.asked[0]!.node).toBe('hook')
+  listening.now = { refused: [{ at, reason: 'Send the secret in X-Shop-Key.' }] }
+  await expect(shown).toContainText('Send the secret in X-Shop-Key.')
+  await dialog.screenshot({ path: test.info().outputPath('listening.png') })
+
+  // Another setting: what was drawn isn't any more.
+  const path = dialog.getByRole('textbox', { name: 'Path' })
+  await path.fill('hello-2')
+  await expect(shown).toContainText('The workflow changed, so it stopped listening.')
+  await expect.poll(() => listening.stopped).toBe(1)
+  await path.fill('hello')
+
+  // The call: its values, its answer, and its run on the canvas.
+  await dialog.getByRole('button', { name: 'Listen again' }).click()
+  await expect(shown).toContainText('Waiting for a call')
+  const state = { values: { body: { name: 'Ada' }, query: {}, headers: { 'user-agent': 'Bruno' }, method: 'POST' } }
+  const item = { input: 0, output: 'Success', state, source: null, emitted: false }
+  const step = (node: string, type: string) => ({ node, type, started: at, milliseconds: 1, input: [item], inputTotal: 1,
+    outcomes: [{ input: 0, outcome: 'Success', output: 'Success', message: null }], items: [item], total: 1 })
+  const done = { state: 'Done', status: 200, values: state.values, run: { ...call('r9', 'development', 'Web hook hello (test)'), trace: [step('hook', 'WebHookTrigger'), step('reply', 'Respond')] } }
+  listening.now = done
+  await expect(shown).toContainText('answered with 200')
+  await expect(starting).toHaveValue(/"name": "Ada"/)
+  await expect(shown).toContainText('Starting values are what it sent')
+  await dialog.screenshot({ path: test.info().outputPath('called.png') })
+
+  // Values that are there already are replaced only when asked.
+  await starting.fill('{ "body": { "name": "Mine" } }')
+  await dialog.getByRole('button', { name: 'Listen again' }).click()
+  await expect(shown).toContainText('Waiting for a call')
+  listening.now = done
+  await expect(shown).toContainText('answered with 200')
+  await expect(starting).toHaveValue(/Mine/)
+  await dialog.getByRole('button', { name: 'Use what it sent' }).click()
+  await expect(starting).toHaveValue(/"name": "Ada"/)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await page.screenshot({ path: test.info().outputPath('canvas.png') })
+
+  // Closing the window stops listening.
+  await open()
+  await dialog.getByRole('button', { name: 'Listen for a call' }).click()
+  await expect(shown).toContainText('Waiting for a call')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
+  await expect.poll(() => listening.stopped).toBe(2)
 })
 
 test('Respond shows the fields of what it answers with, and a Fixed body is left as it is typed', async ({ page }) => {
