@@ -972,6 +972,10 @@ export interface NodeSettingField {
   kinds?: string | null
   /** For an option: the connector's options source (`s3.buckets`). */
   source?: string | null
+  /** For a template: the yes or no setting saying the text is Fixed (used as it's typed), shown as a switch above it. */
+  fixed?: string | null
+  /** For a template: it may be as long as a message. */
+  long?: boolean
   /** Its value when it isn't set: the settings class's initial value. */
   default?: unknown
   /** For a choice: the values it takes. */

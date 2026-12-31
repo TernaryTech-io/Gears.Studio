@@ -20,6 +20,7 @@ import { STRIDE } from './layout'
 import { api, type FilterGroup, type NodeSettingField, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type PipelineNode, type QuerySource, type RecordModel } from '../../api'
 import { Alert, AlertAction, AlertDescription, AlertTitle, Button, Checkbox, FormField, Icon, Input, LabeledSeparator, SelectMenu, Switch, Textarea, Tooltip, TooltipContent, TooltipTrigger } from '@ternarytech-io/gears-ui'
 import NumberInput from '../NumberInput.vue'
+import Segmented from '../Segmented.vue'
 
 const props = withDefaults(defineProps<{
   pipeline: PipelineDefinition; node: PipelineNode | null; nodeTypes: NodeTypeInfo[]; issues: PipelineIssue[]; readOnly: boolean; choices?: PipelineChoices; projectId?: string
@@ -124,7 +125,7 @@ function expressionProblem(text: unknown): string | undefined {
 }
 /** "needsReview" as "Needs review". */
 const choiceLabel = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`)
-  .replace(/\bjson\b/i, 'JSON').replace(/\bhtml\b/i, 'HTML').replace(/^Google chat$/, 'Google Chat')
+  .replace(/^Api key$/, 'API key').replace(/^Sha(\d+)$/, 'SHA-$1').replace(/\bjson\b/i, 'JSON').replace(/\bhtml\b/i, 'HTML').replace(/^Google chat$/, 'Google Chat')
 
 // ---- The Conversion and Map grids ----
 const modelNamed = (name: unknown) => (props.choices?.models ?? []).find(m => m.name === name)
@@ -185,6 +186,8 @@ const fields = computed(() => info.value?.settings ?? [])
  * values (any set value when it names none). Import's Key shows with Find by, which shows for Update and Upsert.
  */
 function showsField(f: NodeSettingField, depth = 0): boolean {
+  // Whether a text is Fixed is the switch above that text.
+  if (fields.value.some(x => x.fixed?.toLowerCase() === f.name.toLowerCase())) return false
   if (!f.when) return true
   const other = fields.value.find(x => x.name.toLowerCase() === f.when!.setting.toLowerCase())
   if (other && depth < 5 && !showsField(other, depth + 1)) return false
@@ -206,6 +209,9 @@ function messageProblem(text: unknown): string | undefined {
   const open = text.lastIndexOf('{{')
   return open >= 0 && text.indexOf('}}', open) < 0 ? "It doesn't read: an expression isn't closed with }}." : undefined
 }
+const isFixed = (f: NodeSettingField) => !!f.fixed && setting(f.fixed) === true
+/** A text's Fixed / Expression switch: Fixed is used as it's typed, so its {{ }} isn't read or worked out. */
+const textModes = [{ label: 'Fixed', value: 'fixed' }, { label: 'Expression', value: 'expression' }]
 /** The rows a list setting edits, and how they're labelled. */
 const rowsOf = (f: NodeSettingField) => ({
   assignments: { field: 'value', name: 'customer.name', value: '{{ Amount * 2 }}', add: 'Add a value', noun: 'Value' },
@@ -284,7 +290,13 @@ const extra = computed(() => props.node ? Object.keys(props.node.settings).filte
 function setting(name: string) {
   const s = props.node?.settings ?? {}
   const key = Object.keys(s).find(k => k.toLowerCase() === name.toLowerCase())
-  return key === undefined ? undefined : s[key]
+  return key === undefined ? unset(name) : s[key]
+}
+/** What a setting that isn't set is, when it's more than its default: a Respond node saved before Responds with says it by its content type, as the server reads it. */
+function unset(name: string): unknown {
+  if (name.toLowerCase() !== 'respondswith' || props.node?.type.toLowerCase() !== 'respond') return undefined
+  const type = String(setting('contentType') ?? '').trim()
+  return !type || /json/i.test(type) ? 'json' : 'text'
 }
 function setSetting(name: string, value: unknown) {
   const s = props.node!.settings
@@ -411,8 +423,15 @@ function moveStage(index: number, by: number) {
             <FlowExpressionInput :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               :placeholder="'{{ }}'" @update:model-value="v => setSetting(f.name, v)" />
           </FormField>
-          <FormField v-else-if="f.picks === 'template'" :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="templateProblem(setting(f.name))">
-            <FlowExpressionInput :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
+          <FormField v-else-if="f.picks === 'template'" :label="f.label" :description="f.description ?? undefined" :required="f.required"
+            :error="isFixed(f) ? undefined : f.long ? messageProblem(setting(f.name)) : templateProblem(setting(f.name))">
+            <div v-if="f.fixed">
+              <Segmented :model-value="isFixed(f) ? 'fixed' : 'expression'" :items="textModes" :disabled="readOnly" :aria-label="`${f.label} is`"
+                @update:model-value="v => setSetting(f.fixed!, v === 'fixed' || undefined)" />
+            </div>
+            <Textarea v-if="isFixed(f)" class="font-mono" :rows="f.long ? 6 : 2" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
+              spellcheck="false" @update:model-value="v => setSetting(f.name, v)" />
+            <FlowExpressionInput v-else :rows="f.long ? 6 : 2" :json="node.type.toLowerCase() === 'respond' && setting('respondsWith') === 'json'" :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               @update:model-value="v => setSetting(f.name, v)" />
           </FormField>
           <FormField v-else-if="f.picks === 'message'" :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="messageProblem(setting(f.name))">

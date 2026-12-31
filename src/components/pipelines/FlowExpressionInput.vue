@@ -11,7 +11,7 @@ import type { DropdownItem } from '@ternarytech-io/gears-ui'
 import type { PageDataSchema } from '../../api'
 import { projectSchema } from '../pages/pageData'
 import { vFloating } from '../../floating'
-import { ExpressionError, FUNCTIONS, display, evaluateText, hasExpression, memberPath, namesIn, read, recordCompletionAt } from '../pages/expressions'
+import { ExpressionError, FUNCTIONS, display, evaluateJson, evaluateText, hasExpression, memberPath, namesIn, read, recordCompletionAt } from '../pages/expressions'
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Dropdown, Icon } from '@ternarytech-io/gears-ui'
 
 const props = withDefaults(defineProps<{
@@ -22,13 +22,15 @@ const props = withDefaults(defineProps<{
   /** A long message (an email's body): plain text, taller. */
   message?: boolean
   rows?: number
+  /** It's sent as JSON (a Respond node's body): text that's JSON shows as that, with its values written into it. */
+  json?: boolean
   placeholder?: string
   disabled?: boolean
   ariaLabel?: string
   invalid?: boolean
   /** In the expand dialog: a tall field, without its own Expand. */
   expanded?: boolean
-}>(), { sample: null, multiline: true, message: false, rows: 2, placeholder: undefined, disabled: false, ariaLabel: undefined, invalid: false, expanded: false })
+}>(), { sample: null, multiline: true, message: false, rows: 2, json: false, placeholder: undefined, disabled: false, ariaLabel: undefined, invalid: false, expanded: false })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; done: [] }>()
 /** Expand: the same field in a dialog with room to write it, changing the value as it's typed. */
 const expanding = ref(false)
@@ -267,6 +269,16 @@ const result = computed<{ problem: string } | { value: string; type: string } | 
     if (missing)
       return { problem: FUNCTIONS.some(f => f.name === missing) ? `${missing} is a function: call it, as ${FUNCTIONS.find(f => f.name === missing)!.signature}.`
         : `The input has no value named ${missing}${Object.keys(props.sample).length ? `: it has ${Object.keys(props.sample).slice(0, 6).join(', ')}` : ''}.` }
+    if (props.json && /^\s*(\{(?!\{)|\[)/.test(text)) {
+      try {
+        const sent: unknown = JSON.parse(evaluateJson(text, named))
+        const shown = display(sent)
+        return { value: shown.length > 200 ? `${shown.slice(0, 199)}…` : shown, type: 'JSON' }
+      } catch (e) {
+        if (e instanceof SyntaxError) return { problem: "It isn't JSON, so it's sent as a text in quotes." }
+        throw e
+      }
+    }
     const v = evaluateText(text, named)
     const shown = typeof v === 'string' ? JSON.stringify(v) : display(v) || 'null'
     return { value: shown.length > 200 ? `${shown.slice(0, 199)}…` : shown, type: kindOf(v) }
@@ -307,7 +319,7 @@ const result = computed<{ problem: string } | { value: string; type: string } | 
       </Dropdown>
     </div>
     <Dialog v-if="!expanded" v-model:open="expanding"><DialogContent class="sm:max-w-2xl" @open-auto-focus.prevent="large?.focus()"><DialogHeader><DialogTitle>{{ ariaLabel ?? 'Expression' }}</DialogTitle></DialogHeader>
-      <FlowExpressionInput v-if="expanding" ref="large" :model-value="modelValue" :sample="sample" :multiline="multiline" :message="message" :placeholder="placeholder"
+      <FlowExpressionInput v-if="expanding" ref="large" :model-value="modelValue" :sample="sample" :multiline="multiline" :message="message" :json="json" :placeholder="placeholder"
         :aria-label="ariaLabel" :invalid="invalid" expanded @update:model-value="v => emit('update:modelValue', v)" @done="expanding = false" />
     <DialogFooter class="items-center">
         <span class="me-auto text-sm text-muted-foreground">Ctrl+Space suggests names; Ctrl+Enter is Done.</span>

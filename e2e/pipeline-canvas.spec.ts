@@ -294,7 +294,8 @@ test('The node list offers a pipeline and a workflow what each can run', async (
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Web hook · Trigger')).toBeVisible()
   await expect(dialog.getByText('has no node type')).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  // Not Escape: the window opens on Execute step, whose tooltip would take the first one.
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await page.getByRole('button', { name: 'Add a node' }).click()
   await expect(await offered('code')).toHaveCount(1)

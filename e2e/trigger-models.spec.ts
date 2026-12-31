@@ -23,10 +23,24 @@ const nodeTypes = [
     settings: [field('model', 'Model', { picks: 'anyModel' }), { ...field('runs', 'Runs'), type: 'choice', options: ['oncePerRow', 'onceForAllRows'], default: 'oncePerRow' }],
     assembly: null, kind: 'Trigger', standard: true },
   { key: 'WebHookTrigger', name: 'Web hook', category: 'Triggers', description: 'Starts a run when another system calls its address.', gather: 'Item', changesShape: false, outputs: ['Success'],
-    settings: [field('path', 'Path', { required: true }), field('check', 'Check'), field('header', 'Header')], assembly: null, kind: 'Trigger', standard: true,
+    settings: [
+      field('path', 'Path', { required: true }), { ...field('check', 'Authentication'), type: 'choice', options: ['none', 'secret', 'signature', 'apiKey'], default: 'none' },
+      field('secret', 'Secret', { picks: 'secret', when: { setting: 'check', values: ['secret', 'signature'] } }),
+      { ...field('signature', 'Signature format', { when: { setting: 'check', values: ['signature'] } }), type: 'choice', options: ['standard', 'stripe'], default: 'standard' },
+      field('header', 'Header', { when: { setting: 'check', values: ['secret', 'signature'] } }),
+      { ...field('algorithm', 'Algorithm', { when: { setting: 'signature', values: ['standard'] } }), type: 'choice', options: ['sha256', 'sha1'], default: 'sha256' }
+    ], assembly: null, kind: 'Trigger', standard: true,
     sends: { body: { name: 'Jordan Lee' }, query: { page: '1' }, headers: { 'content-type': 'application/json' }, method: 'POST' } },
   { key: 'Respond', name: 'Respond', category: 'Core', description: 'Answers the web hook call.', gather: 'Item', changesShape: false, outputs: ['Success', 'Failure'],
-    settings: [field('body', 'Body', { picks: 'template' })], assembly: null, kind: 'Core', standard: true },
+    settings: [
+      { ...field('respondsWith', 'Responds with'), type: 'choice', options: ['json', 'text', 'noData', 'redirect'] },
+      { ...field('status', 'Status', { when: { setting: 'respondsWith', values: ['json', 'text', 'noData'] } }), type: 'number' },
+      field('contentType', 'Content type', { when: { setting: 'respondsWith', values: ['text'] } }),
+      field('body', 'Body', { picks: 'template', fixed: 'bodyFixed', long: true, when: { setting: 'respondsWith', values: ['json', 'text'] } }),
+      { ...field('bodyFixed', 'Body is fixed'), type: 'boolean' },
+      field('address', 'Address', { picks: 'template', when: { setting: 'respondsWith', values: ['redirect'] } }),
+      { ...field('redirectCode', 'Code', { when: { setting: 'respondsWith', values: ['redirect'] } }), type: 'number', default: 302 }
+    ], assembly: null, kind: 'Core', standard: true },
   { key: 'SetValues', name: 'Set values', category: 'Transform & Map', description: 'Sets values.', gather: 'Item', changesShape: true, outputs: ['Success', 'Failure'],
     settings: [{ ...field('values', 'Values', { picks: 'assignments' }), type: 'json' }], assembly: null, kind: 'Transform', standard: true }
 ]
@@ -57,7 +71,9 @@ const hook = {
   name: 'hello', description: null, stages: [], connections: [{ from: 'hook', output: 'Success', to: 'reply' }],
   nodes: [
     { id: 'hook', type: 'WebHookTrigger', name: 'Called', worker: 'default', settings: { path: 'hello', check: 'secret', header: 'X-Shop-Key' }, retry, position: { x: 40, y: 40 } },
-    { id: 'reply', type: 'Respond', name: 'Answer', worker: 'default', settings: {}, retry, position: { x: 320, y: 40 } }
+    { id: 'reply', type: 'Respond', name: 'Answer', worker: 'default', settings: {}, retry, position: { x: 320, y: 40 } },
+    // Saved before Responds with: its content type says what it is.
+    { id: 'old', type: 'Respond', name: 'Page', worker: 'default', settings: { contentType: 'text/html', body: '<b>Hi</b>' }, retry, position: { x: 320, y: 240 } }
   ]
 }
 const call = (id: string, environment: string, trigger: string) => ({ id, workflow: 'hello', environment, trigger, status: 'Completed', startedBy: null, started: at, finished: at, milliseconds: 4, error: null, trace: null })
@@ -93,6 +109,11 @@ async function serve(page: Page) {
       return json(route, { commit: 'abc', pipelines: [{ name: 'greet', description: null, nodes: 2, connections: 1, workers: [] }, { name: 'review', description: null, nodes: 1, connections: 0, workers: [] },
         { name: 'mail', description: null, nodes: 3, connections: 2, workers: [] }, { name: 'hello', description: null, nodes: 2, connections: 1, workers: [] }], unreadable: [] })
     if (path === '/api/projects/p1/workflows/hello' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: hook, issues: [] })
+    if (path === '/api/projects/p1/workflows/hello' && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { workflow: unknown }
+      saved.push(body.workflow)
+      return json(route, { commit: 'def', pipeline: body.workflow, issues: [] })
+    }
     if (path === '/api/projects/p1/workflows/runs')
       return json(route, [call('r1', 'development', 'Web hook hello'), call('r2', 'production', 'Web hook hello'), call('r3', 'development', 'Manual')])
     if (path === '/api/projects/p1/workflows/runs/r1') {
@@ -374,4 +395,79 @@ test('A web hook shows what a call sends, takes a past call as its starting valu
   // And Respond's preview is that call's.
   await page.getByText('Answer', { exact: true }).first().dblclick()
   await expect(result).toContainText('"Hi Ada"')
+})
+
+test('Respond shows the fields of what it answers with, and a Fixed body is left as it is typed', async ({ page }) => {
+  const { saved } = await serve(page)
+  await page.goto('/projects/p1/workflows')
+  await page.getByRole('button', { name: 'hello', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const label = (text: string) => dialog.getByText(text, { exact: true })
+  const responds = dialog.getByRole('combobox', { name: 'Responds with' })
+  /** Closes the window, once a list open in it has closed. */
+  const close = async () => {
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  }
+
+  // JSON until it's set. An expression that doesn't read is said so; the same text, Fixed, is just text.
+  await page.getByText('Answer', { exact: true }).first().dblclick()
+  await expect(responds).toContainText('JSON')
+  await expect(label('Content type')).toHaveCount(0)
+  await expect(label('Body is fixed')).toHaveCount(0)
+  // JSON shows as it's sent: text in quotes, wherever it goes. One that isn't JSON is said so.
+  await dialog.getByRole('combobox', { name: 'Body' }).fill('{ "hi": "Hi {{ body.name }}", "name": {{ body.name }} }')
+  await expect(dialog.getByTestId('expression-result')).toContainText('{"hi":"Hi Jordan Lee","name":"Jordan Lee"}')
+  await dialog.screenshot({ path: test.info().outputPath('json.png') })
+  await dialog.getByRole('combobox', { name: 'Body' }).fill('{ "name": {{ body.name }}, }')
+  await expect(dialog.getByTestId('expression-result')).toContainText("It isn't JSON")
+  await dialog.getByRole('combobox', { name: 'Body' }).fill('Hi {{ body. }}')
+  await expect(dialog.getByText("It doesn't read")).toBeVisible()
+  await dialog.getByRole('group', { name: 'Body is' }).getByText('Fixed', { exact: true }).click()
+  await expect(dialog.getByText("It doesn't read")).toHaveCount(0)
+  await expect(dialog.getByTestId('expression-result')).toHaveCount(0)
+  await expect(dialog.getByRole('textbox', { name: 'Body' })).toHaveValue('Hi {{ body. }}')
+  await dialog.screenshot({ path: test.info().outputPath('fixed.png') })
+  await choose(responds, 'Redirect')
+  await expect(label('Address')).toBeVisible()
+  await expect(label('Code')).toBeVisible()
+  await expect(label('Body')).toHaveCount(0)
+  await expect(label('Status')).toHaveCount(0)
+  await dialog.screenshot({ path: test.info().outputPath('redirect.png') })
+  await choose(responds, 'No data')
+  await expect(label('Status')).toBeVisible()
+  await expect(label('Address')).toHaveCount(0)
+  await choose(responds, 'Text')
+  await expect(label('Content type')).toBeVisible()
+  await close()
+
+  // One saved with only a content type is Text; picking JSON is kept, though it's what an unset one is.
+  await page.getByText('Page', { exact: true }).first().dblclick()
+  await expect(responds).toContainText('Text')
+  await choose(responds, 'JSON')
+  await expect(label('Content type')).toHaveCount(0)
+  await close()
+
+  // Authentication shows what each choice uses.
+  await page.getByText('Called', { exact: true }).first().dblclick()
+  const authentication = dialog.getByRole('combobox', { name: 'Authentication' })
+  await expect(label('Secret').first()).toBeVisible()
+  await expect(label('Algorithm')).toHaveCount(0)
+  await choose(authentication, 'Signature')
+  await expect(label('Algorithm')).toBeVisible()
+  await dialog.screenshot({ path: test.info().outputPath('signature.png') })
+  await choose(dialog.getByRole('combobox', { name: 'Signature format' }), 'Stripe')
+  await expect(label('Algorithm')).toHaveCount(0)
+  await choose(authentication, 'API key')
+  await expect(label('Header')).toHaveCount(0)
+  await expect(label('Signature format')).toHaveCount(0)
+  await close()
+
+  await page.keyboard.press('Control+s')
+  await expect.poll(() => saved.length).toBe(1)
+  const nodes = Object.fromEntries((saved[0] as { nodes: { id: string; settings: Record<string, unknown> }[] }).nodes.map(n => [n.id, n.settings]))
+  expect(nodes.reply).toEqual({ body: 'Hi {{ body. }}', bodyFixed: true, respondsWith: 'text' })
+  expect(nodes.old).toEqual({ contentType: 'text/html', body: '<b>Hi</b>', respondsWith: 'json' })
+  expect(nodes.hook).toMatchObject({ check: 'apiKey', signature: 'stripe' })
 })

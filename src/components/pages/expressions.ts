@@ -457,6 +457,27 @@ export function evaluateText(text: string, names: NameReader, escape?: (text: st
 }
 
 /**
+ * JSON with expressions in it, as the server's Respond node writes it: a value inside a text goes in
+ * escaped, elsewhere as a JSON value (text in quotes), so the JSON still reads.
+ */
+export function evaluateJson(text: string, names: NameReader): string {
+  let inText = false
+  let escaped = false
+  return read(text).parts.map(p => {
+    if ('node' in p) {
+      const v = evaluate(p.node, names)
+      return inText ? JSON.stringify(display(v)).slice(1, -1) : JSON.stringify(v) ?? 'null'
+    }
+    for (const c of p.text) {
+      if (escaped) escaped = false
+      else if (c === '\\' && inText) escaped = true
+      else if (c === '"') inText = !inText
+    }
+    return p.text
+  }).join('')
+}
+
+/**
  * A bound property's value as its kind takes it: yes/no as set or not, a number or null, text,
  * a list of text (tags, dates), or the value as it is.
  */
