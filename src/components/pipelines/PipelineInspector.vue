@@ -12,6 +12,7 @@ import { ExpressionError, hasExpression, read as readExpression } from '../pages
 import ConversionGrid, { type PropertyConverters } from './ConversionGrid.vue'
 import MappingGrid, { type MapEntry } from './MappingGrid.vue'
 import NamedRows from './NamedRows.vue'
+import FileSearchField from './FileSearchField.vue'
 import FlowExpressionInput from './FlowExpressionInput.vue'
 import OptionPicker from './OptionPicker.vue'
 import { fieldsBefore, fieldShows } from '../../storageForm'
@@ -461,6 +462,8 @@ function moveStage(index: number, by: number) {
             <FlowExpressionInput v-else :rows="f.long ? 6 : 2" :json="sendsJson(f)" :sample="sampleOf(f)" :no-sample="sampleOf(f) || !sample ? undefined : 'Its value is worked out on the last step\'s first item, when the run is done.'" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               @update:model-value="v => setSetting(f.name, v)" />
           </FormField>
+          <FileSearchField v-else-if="f.picks === 'fileSearch'" :key="`${node.id}:${f.name}`" :label="f.label" :project-id="projectId" :sample="sample" :read-only="readOnly"
+            :model-value="setting(f.name) as Record<string, unknown> | undefined" @update:model-value="v => setSetting(f.name, v)" />
           <FormField v-else-if="f.picks === 'message'" :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="messageProblem(setting(f.name))">
             <FlowExpressionInput message :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               @update:model-value="v => setSetting(f.name, v)" />

@@ -51,6 +51,9 @@ const nodeTypes = [
       field('address', 'Address', { picks: 'template', when: { setting: 'respondsWith', values: ['redirect'] } }),
       { ...field('redirectCode', 'Code', { when: { setting: 'respondsWith', values: ['redirect'] } }), type: 'number', default: 302 }
     ], assembly: null, kind: 'Core', standard: true },
+  { key: 'FileSearch', name: 'File search', category: 'Storage', description: 'Searches the files.', gather: 'Item', changesShape: false, outputs: ['Success', 'Failure', 'Files'],
+    settings: [{ ...field('search', 'Search', { picks: 'fileSearch', description: 'As JSON: { "text": "words" }' }), type: 'json' }, { ...field('limit', 'Most files'), type: 'number', default: 100 }],
+    assembly: null, kind: 'Core', standard: true, usage: 'Any' },
   { key: 'SetValues', name: 'Set values', category: 'Transform & Map', description: 'Sets values.', gather: 'Item', changesShape: true, outputs: ['Success', 'Failure'],
     settings: [{ ...field('values', 'Values', { picks: 'assignments' }), type: 'json' }], assembly: null, kind: 'Transform', standard: true }
 ]
@@ -86,6 +89,26 @@ const hook = {
     { id: 'old', type: 'Respond', name: 'Page', worker: 'default', settings: { contentType: 'text/html', body: '<b>Hi</b>' }, retry, position: { x: 320, y: 240 } }
   ]
 }
+const finds = {
+  name: 'finds', description: null, stages: [], connections: [{ from: 'hook', output: 'Success', to: 'search' }],
+  nodes: [
+    { id: 'hook', type: 'WebHookTrigger', name: 'Asked', worker: 'default', settings: { path: 'find' }, retry, position: { x: 40, y: 40 },
+      testData: { body: { number: 'INV-7', customer: 'Acme' }, query: {}, headers: {}, method: 'POST' } },
+    { id: 'search', type: 'FileSearch', name: 'Find files', worker: 'default', retry, position: { x: 320, y: 40 },
+      settings: { search: { criteria: [{ field: 'Tags', operator: 'In', values: ['invoice', 'paid'] }] } } }
+  ]
+}
+const text = ['Equals', 'NotEquals', 'Contains', 'In', 'IsEmpty']
+const searchSchema = { models: [
+  { name: 'Customer', label: 'Customer', kind: 'Records', titleField: 'Name', fields: [{ name: 'Name', label: 'Name', type: 'Text', operators: text }] },
+  { name: 'Files', label: 'Files', kind: 'Files', titleField: 'FileName', linkable: ['Customer'], fields: [
+    { name: 'FileName', label: 'Name', type: 'Text', operators: text },
+    { name: 'FileType', label: 'File type', type: 'Text', operators: ['Equals', 'In', 'IsEmpty'], choices: [{ key: 'Contract', name: 'Contract' }] },
+    { name: 'Tags', label: 'Tags', type: 'Text', operators: ['Equals', 'In', 'IsEmpty'], special: 'tags' },
+    { name: 'Metadata', label: 'Metadata', type: 'Text', operators: ['Equals', 'Contains'], special: 'metadata' },
+    { name: 'UploadedAt', label: 'Uploaded', type: 'DateTime', operators: ['GreaterThan', 'Between'] }
+  ] }
+] }
 const call = (id: string, environment: string, trigger: string) => ({ id, workflow: 'hello', environment, trigger, status: 'Completed', startedBy: null, started: at, finished: at, milliseconds: 4, error: null, trace: null })
 const customer = (n: number) => ({ Id: `${n}`.padStart(32, '0'), Name: `Ada ${n}`, Email: `ada${n}@example.com` })
 
@@ -114,10 +137,11 @@ async function serve(page: Page) {
         { name: 'Statement', shape: true, properties: [] }, { name: 'Invoice', fileType: true, properties: [] },
         { name: 'CustomerRow', source: 'Customer List', properties: [] }, { name: 'Customer', properties: [] }
       ] }, provider: 'Sqlite', canEdit: true, build: { builtCommit: 'abc', saves: 0, since: null, changes: [], needsConfirmation: false } })
+    if (path === '/api/projects/p1/environments/development/search/schema') return json(route, searchSchema)
     if (path === '/api/projects/p1/nodes') return json(route, { commit: 'abc', described: true, since: null, builtAt: null, nodeTypes, pipelines: [], unreadable: [], packages: [] })
     if (path === '/api/projects/p1/workflows')
       return json(route, { commit: 'abc', pipelines: [{ name: 'greet', description: null, nodes: 2, connections: 1, workers: [] }, { name: 'review', description: null, nodes: 1, connections: 0, workers: [] },
-        { name: 'mail', description: null, nodes: 3, connections: 2, workers: [] }, { name: 'hello', description: null, nodes: 2, connections: 1, workers: [] }], unreadable: [] })
+        { name: 'mail', description: null, nodes: 3, connections: 2, workers: [] }, { name: 'hello', description: null, nodes: 2, connections: 1, workers: [] }, { name: 'finds', description: null, nodes: 2, connections: 1, workers: [] }], unreadable: [] })
     if (path === '/api/projects/p1/workflows/hello' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: hook, issues: [] })
     if (path === '/api/projects/p1/workflows/hello' && request.method() === 'PUT') {
       const body = request.postDataJSON() as { workflow: unknown }
@@ -132,6 +156,12 @@ async function serve(page: Page) {
         input: [{ input: 0, output: null, state, source: null, emitted: false }], inputTotal: 1, outcomes: [], items: [], total: 0 }] })
     }
     if (path === '/api/projects/p1/workflows/greet' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: workflow, issues: [] })
+    if (path === '/api/projects/p1/workflows/finds' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: finds, issues: [] })
+    if (path === '/api/projects/p1/workflows/finds' && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { workflow: unknown }
+      saved.push(body.workflow)
+      return json(route, { commit: 'def', pipeline: body.workflow, issues: [] })
+    }
     if (path === '/api/projects/p1/workflows/mail' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: mail, issues: [] })
     if (path === '/api/projects/p1/pipelines/step') {
       const body = request.postDataJSON() as { node: string; inputs: { values: Record<string, unknown> }[] }
@@ -532,4 +562,58 @@ test('A web hook\'s options are folded away, and show for the reply they are for
   // Something set: open when it's opened again.
   await page.getByText('Called', { exact: true }).first().dblclick()
   await expect(options).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('File search has the File Explorer\'s search form, whose values can be expressions', async ({ page }) => {
+  const { saved } = await serve(page)
+  await page.goto('/projects/p1/workflows')
+  await page.getByRole('button', { name: 'finds', exact: true }).click()
+  await page.getByText('Find files', { exact: true }).first().dblclick()
+  const dialog = page.getByRole('dialog')
+  const form = dialog.getByTestId('file-search')
+  const rows = form.locator('.search-criterion')
+  const problems = form.getByTestId('file-search-problems')
+
+  // What's saved is shown, as typed values; there's nothing to run here.
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('invoice')
+  await expect(rows.first().getByRole('button', { name: 'Expression' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(form.getByRole('button', { name: 'Search', exact: true })).toHaveCount(0)
+  await expect(problems).toHaveCount(0)
+
+  // A new one needs a value; an expression shows its own, worked out on the call.
+  await form.getByRole('button', { name: 'Add criterion' }).click()
+  const name = rows.nth(1)
+  await expect(name.getByRole('button', { name: 'Field' })).toContainText('Name')
+  await expect(problems).toContainText('Name needs a value')
+  await name.getByRole('button', { name: 'Expression' }).click()
+  const value = name.getByRole('combobox', { name: 'Value' })
+  await value.fill('{{ body.number }}')
+  await expect(name.getByTestId('expression-result')).toContainText('INV-7')
+  await expect(problems).toHaveCount(0)
+  await value.fill('{{ body.number + }}')
+  await expect(problems).toContainText("Name's value doesn't read")
+  await value.fill('{{ body.number }}')
+  await choose(name.getByRole('combobox', { name: 'Comparison' }), 'contains')
+  await expect(value).toHaveValue('{{ body.number }}')
+
+  // A record they're linked to, by an expression too.
+  await form.getByRole('button', { name: /linked/i }).click()
+  const link = form.locator('[data-slot="search-link"]')
+  await link.getByRole('button', { name: 'Add criterion on the record' }).click()
+  await expect(problems).toContainText("Customer's Name needs a value")
+  await link.getByRole('button', { name: 'Expression' }).click()
+  await link.getByRole('combobox', { name: 'Value' }).fill('{{ body.customer }}')
+  await expect(problems).toHaveCount(0)
+  await dialog.screenshot({ path: test.info().outputPath('file-search.png') })
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.keyboard.press('Control+s')
+  await expect.poll(() => saved.length).toBe(1)
+  const settings = (saved[0] as { nodes: { id: string; settings: Record<string, unknown> }[] }).nodes.find(n => n.id === 'search')!.settings
+  expect(settings.search).toEqual({
+    criteria: [{ field: 'Tags', operator: 'In', values: ['invoice', 'paid'] }, { field: 'FileName', operator: 'Contains', value: '{{ body.number }}' }],
+    linked: [{ model: 'Customer', criteria: [{ field: 'Name', operator: 'Contains', value: '{{ body.customer }}' }] }]
+  })
 })
