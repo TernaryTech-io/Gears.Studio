@@ -962,6 +962,7 @@ export interface PipelineSummary { name: string; description: string | null; nod
 export interface PipelineSet { commit: string | null; pipelines: PipelineSummary[]; unreadable: { file: string; error: string }[] }
 export interface PipelineState { commit: string | null; pipeline: PipelineDefinition; issues: PipelineIssue[] }
 /** A field of a node type's settings, for the inspector's form. */
+export interface SettingCondition { setting: string; values: string[]; and?: SettingCondition | null }
 export interface NodeSettingField {
   name: string; type: 'text' | 'boolean' | 'choice' | 'number' | 'date' | 'json'; label: string; description: string | null; required: boolean
   /** What it picks, so the inspector offers a picker: a model, a shape, a property (of the model the `of` setting names), a data source, a file or an expression. */
@@ -980,8 +981,12 @@ export interface NodeSettingField {
   default?: unknown
   /** For a choice: the values it takes. */
   options?: string[] | null
-  /** When it shows: while `setting` has one of `values` (any set value when empty). Always when unset. */
-  when?: { setting: string; values: string[] } | null
+  /** For a choice: what each of its `options` is called, when any says; null for one that doesn't. */
+  labels?: (string | null)[] | null
+  /** The group it's in, folded away until it's opened; none when unset. */
+  group?: string | null
+  /** When it shows: while `setting` has one of `values` (any set value when empty), and `and` holds too. Always when unset. */
+  when?: SettingCondition | null
 }
 /** What a pipeline's settings can pick from: the project's models and shapes, its data sources, and Development's files. */
 /** Where a kind of automation's files are. */

@@ -14,7 +14,7 @@ import MappingGrid, { type MapEntry } from './MappingGrid.vue'
 import NamedRows from './NamedRows.vue'
 import FlowExpressionInput from './FlowExpressionInput.vue'
 import OptionPicker from './OptionPicker.vue'
-import { fieldsBefore } from '../../storageForm'
+import { fieldsBefore, fieldShows } from '../../storageForm'
 import CodeField from '../pages/CodeField.vue'
 import { STRIDE } from './layout'
 import { api, type FilterGroup, type NodeSettingField, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type PipelineNode, type QuerySource, type RecordModel } from '../../api'
@@ -185,14 +185,37 @@ const fields = computed(() => info.value?.settings ?? [])
  * Whether a setting shows: always, or while the setting it depends on shows and has one of its
  * values (any set value when it names none). Import's Key shows with Find by, which shows for Update and Upsert.
  */
-function showsField(f: NodeSettingField, depth = 0): boolean {
+function showsField(f: NodeSettingField): boolean {
   // Whether a text is Fixed is the switch above that text.
-  if (fields.value.some(x => x.fixed?.toLowerCase() === f.name.toLowerCase())) return false
-  if (!f.when) return true
-  const other = fields.value.find(x => x.name.toLowerCase() === f.when!.setting.toLowerCase())
-  if (other && depth < 5 && !showsField(other, depth + 1)) return false
-  const value = String(setting(f.when.setting) ?? other?.default ?? '')
-  return f.when.values.length ? f.when.values.some(v => v.toLowerCase() === value.toLowerCase()) : !!value && value.toLowerCase() !== 'none'
+  return !fields.value.some(x => x.fixed?.toLowerCase() === f.name.toLowerCase()) && fieldShows(fields.value, f, name => setting(name))
+}
+/** How many of a group's settings that show are set: said beside its name while it's folded. */
+const setIn = (group: string) => fields.value.filter(f => f.group === group && showsField(f) && setting(f.name) !== undefined).length
+/** The groups that are open: those with something set when the node was picked, and those opened since. */
+const openGroups = ref<string[]>([])
+watch(() => [props.node?.id, info.value?.key], () => {
+  openGroups.value = [...new Set(fields.value.map(f => f.group).filter((g): g is string => !!g))].filter(g => setIn(g) > 0)
+}, { immediate: true })
+function toggleGroup(group: string) {
+  openGroups.value = openGroups.value.includes(group) ? openGroups.value.filter(g => g !== group) : [...openGroups.value, group]
+}
+/** The form's rows: the settings that show, each group's after a row that opens it. */
+const rows = computed(() => {
+  const result: (NodeSettingField & { heads?: string })[] = []
+  let group: string | null = null
+  for (const f of fields.value.filter(showsField)) {
+    if (f.group && f.group !== group) result.push({ name: `group:${f.group}`, type: 'text', label: f.group, description: null, required: false, heads: f.group })
+    group = f.group ?? null
+    if (!group || openGroups.value.includes(group)) result.push(f)
+  }
+  return result
+})
+/** What a {{ }} setting reads, for its completion and preview: a web hook answering when it's done reads the last step's item, which isn't known here. */
+const sampleOf = (f: NodeSettingField) => props.node?.type.toLowerCase() === 'webhooktrigger' && f.name === 'responseData' && (setting('reply') ?? 'whenDone') !== 'atOnce' ? null : props.sample
+/** Whether a text is sent as JSON when it's written as JSON, so its preview is too. */
+const sendsJson = (f: NodeSettingField) => {
+  const type = props.node?.type.toLowerCase()
+  return (type === 'respond' && setting('respondsWith') === 'json') || (type === 'webhooktrigger' && f.name === 'responseData')
 }
 /** Why text with {{ }} in it doesn't read; nothing for plain text. */
 function templateProblem(text: unknown): string | undefined {
@@ -415,8 +438,12 @@ function moveStage(index: number, by: number) {
       <LabeledSeparator v-if="section === 'all'" label="Settings" align="start" />
       <template v-if="info">
         <p v-if="!fields.length && !extra.length" class="text-sm text-muted-foreground">{{ info.name }} has no settings.</p>
-        <template v-for="f in fields.filter(f => showsField(f))" :key="f.name">
-          <label v-if="f.type === 'boolean'" class="flex items-start gap-2"><Switch class="mt-0.5" :model-value="(setting(f.name) ?? f.default) === true" :disabled="readOnly"
+        <template v-for="f in rows" :key="f.name">
+          <button v-if="f.heads" type="button" class="flex items-center gap-1 border-t pt-3 text-left font-medium" :aria-expanded="openGroups.includes(f.heads)" @click="toggleGroup(f.heads)">
+            <Icon :name="openGroups.includes(f.heads) ? 'chevron-down' : 'chevron-right'" class="size-4" />{{ f.label }}
+            <span v-if="setIn(f.heads)" class="text-sm font-normal text-muted-foreground">{{ setIn(f.heads) }} set</span>
+          </button>
+          <label v-else-if="f.type === 'boolean'" class="flex items-start gap-2"><Switch class="mt-0.5" :model-value="(setting(f.name) ?? f.default) === true" :disabled="readOnly"
             @update:model-value="v => setSetting(f.name, v || undefined)" /><span>{{ f.label }}<span class="block text-sm text-muted-foreground">{{ f.description ?? undefined }}</span></span></label>
           <FormField v-else-if="f.picks === 'expression'" :label="f.label" :required="f.required" :error="expressionProblem(setting(f.name))"
             :description="[f.description, 'Worked out for each item, by its values\' names: {{ Amount > 0 }}'].filter(Boolean).join(' ')">
@@ -431,7 +458,7 @@ function moveStage(index: number, by: number) {
             </div>
             <Textarea v-if="isFixed(f)" class="font-mono" :rows="f.long ? 6 : 2" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               spellcheck="false" @update:model-value="v => setSetting(f.name, v)" />
-            <FlowExpressionInput v-else :rows="f.long ? 6 : 2" :json="node.type.toLowerCase() === 'respond' && setting('respondsWith') === 'json'" :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
+            <FlowExpressionInput v-else :rows="f.long ? 6 : 2" :json="sendsJson(f)" :sample="sampleOf(f)" :no-sample="sampleOf(f) || !sample ? undefined : 'Its value is worked out on the last step\'s first item, when the run is done.'" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
               @update:model-value="v => setSetting(f.name, v)" />
           </FormField>
           <FormField v-else-if="f.picks === 'message'" :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="messageProblem(setting(f.name))">
@@ -536,7 +563,7 @@ function moveStage(index: number, by: number) {
             <Textarea v-bind="attrs" v-else-if="f.type === 'json'" class="font-mono" :rows="4" :model-value="jsonText[f.name] ?? asJson(setting(f.name))" :disabled="readOnly"
               @update:model-value="v => setJson(f.name, String(v ?? ''))" />
             <SelectMenu v-else-if="f.type === 'choice' && f.options?.length" :model-value="String(setting(f.name) ?? f.default ?? '')" :disabled="readOnly" :aria-label="f.label"
-              :items="f.options.map(o => ({ label: choiceLabel(o), value: o }))" @update:model-value="v => setSetting(f.name, v === f.default ? undefined : v)" />
+              :items="f.options.map((o, i) => ({ label: f.labels?.[i] ?? choiceLabel(o), value: o }))" @update:model-value="v => setSetting(f.name, v === f.default ? undefined : v)" />
             <Input v-bind="attrs" v-else :model-value="setting(f.name) === undefined ? '' : String(setting(f.name))" :disabled="readOnly" @update:model-value="v => setSetting(f.name, v)" />
           </FormField>
         </template>

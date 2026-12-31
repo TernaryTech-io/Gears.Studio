@@ -28,7 +28,17 @@ const nodeTypes = [
       field('secret', 'Secret', { picks: 'secret', when: { setting: 'check', values: ['secret', 'signature'] } }),
       { ...field('signature', 'Signature format', { when: { setting: 'check', values: ['signature'] } }), type: 'choice', options: ['standard', 'stripe'], default: 'standard' },
       field('header', 'Header', { when: { setting: 'check', values: ['secret', 'signature'] } }),
-      { ...field('algorithm', 'Algorithm', { when: { setting: 'signature', values: ['standard'] } }), type: 'choice', options: ['sha256', 'sha1'], default: 'sha256' }
+      { ...field('algorithm', 'Algorithm', { when: { setting: 'signature', values: ['standard'] } }), type: 'choice', options: ['sha256', 'sha1'], default: 'sha256' },
+      { ...field('reply', 'Reply'), type: 'choice', options: ['whenDone', 'atOnce', 'respondNode'], default: 'whenDone' },
+      { ...field('responseCode', 'Response code', { group: 'Options', when: { setting: 'reply', values: ['whenDone', 'atOnce'] } }), type: 'choice',
+        options: ['default', 'ok', 'notFound'], labels: [null, '200 OK', '404 Not Found'], default: 'default' },
+      { ...field('noBody', 'No response body', { group: 'Options', when: { setting: 'reply', values: ['whenDone', 'atOnce'] } }), type: 'boolean', default: false },
+      field('responseData', 'Response data', { group: 'Options', picks: 'template', fixed: 'responseDataFixed', long: true,
+        when: { setting: 'reply', values: ['whenDone', 'atOnce'], and: { setting: 'noBody', values: ['false'] } } }),
+      { ...field('responseDataFixed', 'Response data is fixed', { group: 'Options' }), type: 'boolean', default: false },
+      field('responseField', 'Response data field name', { group: 'Options', when: { setting: 'reply', values: ['whenDone'], and: { setting: 'noBody', values: ['false'] } } }),
+      { ...field('responseHeaders', 'Response headers', { group: 'Options', picks: 'pairs' }), type: 'json' },
+      field('allowedOrigins', 'Allowed origins', { group: 'Options' }), field('fileField', 'Field name for binary data', { group: 'Options' })
     ], assembly: null, kind: 'Trigger', standard: true,
     sends: { body: { name: 'Jordan Lee' }, query: { page: '1' }, headers: { 'content-type': 'application/json' }, method: 'POST' } },
   { key: 'Respond', name: 'Respond', category: 'Core', description: 'Answers the web hook call.', gather: 'Item', changesShape: false, outputs: ['Success', 'Failure'],
@@ -470,4 +480,56 @@ test('Respond shows the fields of what it answers with, and a Fixed body is left
   expect(nodes.reply).toEqual({ body: 'Hi {{ body. }}', bodyFixed: true, respondsWith: 'text' })
   expect(nodes.old).toEqual({ contentType: 'text/html', body: '<b>Hi</b>', respondsWith: 'json' })
   expect(nodes.hook).toMatchObject({ check: 'apiKey', signature: 'stripe' })
+})
+
+test('A web hook\'s options are folded away, and show for the reply they are for', async ({ page }) => {
+  const { saved } = await serve(page)
+  await page.goto('/projects/p1/workflows')
+  await page.getByRole('button', { name: 'hello', exact: true }).click()
+  await page.getByText('Called', { exact: true }).first().dblclick()
+  const dialog = page.getByRole('dialog')
+  const label = (text: string) => dialog.getByText(text, { exact: true })
+  const options = dialog.getByRole('button', { name: /^Options/ })
+  const reply = dialog.getByRole('combobox', { name: 'Reply' })
+
+  await expect(options).toHaveAttribute('aria-expanded', 'false')
+  await expect(label('Allowed origins')).toHaveCount(0)
+  await options.click()
+  await expect(options).toHaveAttribute('aria-expanded', 'true')
+  for (const name of ['Response code', 'No response body', 'Response data', 'Response data field name', 'Response headers', 'Allowed origins'])
+    await expect(label(name)).toBeVisible()
+  // Its Fixed switch is above the text, not a setting of its own.
+  await expect(label('Response data is fixed')).toHaveCount(0)
+  await choose(dialog.getByRole('combobox', { name: 'Response code' }), '404 Not Found')
+
+  // When it's done, it reads the last step's item, not the call; at once, the call.
+  const data = dialog.getByRole('combobox', { name: 'Response data', exact: true })
+  await data.fill('{ "hi": {{ body.name }} }')
+  await expect(dialog.getByText("Its value is worked out on the last step's first item, when the run is done.")).toBeVisible()
+  await choose(reply, 'At once')
+  await expect(dialog.getByTestId('expression-result')).toContainText('{"hi":"Jordan Lee"}')
+  await expect(label('Response data field name')).toHaveCount(0)
+  await dialog.screenshot({ path: test.info().outputPath('options.png') })
+
+  // No body: nothing to say about one. A Respond node says it all itself.
+  await dialog.getByRole('switch', { name: /No response body/ }).click()
+  await expect(label('Response data')).toHaveCount(0)
+  await choose(reply, 'Respond node')
+  await expect(label('Response code')).toHaveCount(0)
+  await expect(label('No response body')).toHaveCount(0)
+  await expect(label('Response headers')).toBeVisible()
+  await dialog.getByLabel('Allowed origins').fill('https://shop.example.com')
+  await choose(reply, 'When done')
+  await expect(options).toContainText('3 set')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.keyboard.press('Control+s')
+  await expect.poll(() => saved.length).toBe(1)
+  const settings = (saved[0] as { nodes: { id: string; settings: Record<string, unknown> }[] }).nodes.find(n => n.id === 'hook')!.settings
+  expect(settings).toMatchObject({ responseCode: 'notFound', noBody: true, responseData: '{ "hi": {{ body.name }} }', allowedOrigins: 'https://shop.example.com' })
+
+  // Something set: open when it's opened again.
+  await page.getByText('Called', { exact: true }).first().dblclick()
+  await expect(options).toHaveAttribute('aria-expanded', 'true')
 })

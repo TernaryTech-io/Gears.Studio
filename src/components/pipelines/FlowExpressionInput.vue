@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   modelValue: string
   /** The first input item's values; null when there's none to go by. */
   sample?: Record<string, unknown> | null
+  /** What's said of its value when there's no sample. */
+  noSample?: string
   multiline?: boolean
   /** A long message (an email's body): plain text, taller. */
   message?: boolean
@@ -30,7 +32,7 @@ const props = withDefaults(defineProps<{
   invalid?: boolean
   /** In the expand dialog: a tall field, without its own Expand. */
   expanded?: boolean
-}>(), { sample: null, multiline: true, message: false, rows: 2, json: false, placeholder: undefined, disabled: false, ariaLabel: undefined, invalid: false, expanded: false })
+}>(), { sample: null, noSample: 'Execute the steps before it, or give its trigger test data, to see its value here.', multiline: true, message: false, rows: 2, json: false, placeholder: undefined, disabled: false, ariaLabel: undefined, invalid: false, expanded: false })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; done: [] }>()
 /** Expand: the same field in a dialog with room to write it, changing the value as it's typed. */
 const expanding = ref(false)
@@ -264,7 +266,7 @@ const result = computed<{ problem: string } | { value: string; type: string } | 
   // Text that doesn't read: its form field says why.
   try { read(text) } catch { return null }
   try {
-    if (!props.sample) return { note: 'Execute the steps before it, or give its trigger test data, to see its value here.' }
+    if (!props.sample) return { note: props.noSample }
     const missing = namesIn(text).find(n => named(n) === undefined)
     if (missing)
       return { problem: FUNCTIONS.some(f => f.name === missing) ? `${missing} is a function: call it, as ${FUNCTIONS.find(f => f.name === missing)!.signature}.`
@@ -319,7 +321,7 @@ const result = computed<{ problem: string } | { value: string; type: string } | 
       </Dropdown>
     </div>
     <Dialog v-if="!expanded" v-model:open="expanding"><DialogContent class="sm:max-w-2xl" @open-auto-focus.prevent="large?.focus()"><DialogHeader><DialogTitle>{{ ariaLabel ?? 'Expression' }}</DialogTitle></DialogHeader>
-      <FlowExpressionInput v-if="expanding" ref="large" :model-value="modelValue" :sample="sample" :multiline="multiline" :message="message" :json="json" :placeholder="placeholder"
+      <FlowExpressionInput v-if="expanding" ref="large" :model-value="modelValue" :sample="sample" :no-sample="noSample" :multiline="multiline" :message="message" :json="json" :placeholder="placeholder"
         :aria-label="ariaLabel" :invalid="invalid" expanded @update:model-value="v => emit('update:modelValue', v)" @done="expanding = false" />
     <DialogFooter class="items-center">
         <span class="me-auto text-sm text-muted-foreground">Ctrl+Space suggests names; Ctrl+Enter is Done.</span>

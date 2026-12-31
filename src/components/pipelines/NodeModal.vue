@@ -212,7 +212,9 @@ const hookAddress = computed(() => {
 const notInCall = computed(() => {
   if (!hookAddress.value || !props.sample.trim() || sampleError.value) return []
   const parsed = JSON.parse(props.sample) as Values | Values[]
-  return [...new Set((Array.isArray(parsed) ? parsed : [parsed]).flatMap(v => Object.keys(v)))].filter(k => !['body', 'query', 'headers', 'method'].includes(k.toLowerCase()))
+  // A file it takes goes in the value its trigger names.
+  const file = String(node.value?.settings.fileField ?? '').trim().split('.')[0]!.toLowerCase()
+  return [...new Set((Array.isArray(parsed) ? parsed : [parsed]).flatMap(v => Object.keys(v)))].filter(k => !['body', 'query', 'headers', 'method', file].includes(k.toLowerCase()))
 })
 
 // ---- Use a past call: a web hook's starting values from a call it had in Development, whose run kept them ----
