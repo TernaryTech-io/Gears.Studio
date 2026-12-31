@@ -1096,6 +1096,8 @@ export interface NodeTypeInfo {
   package?: string | null
   /** It runs only in the Worker (the Code node): not in workflows, nor with Execute step. */
   workerOnly?: boolean
+  /** Where it's of use: a trigger only workflows have isn't offered in pipelines. */
+  usage?: 'Any' | 'Pipeline' | 'Workflow'
   /** The key of the connector it's part of. */
   connector?: string | null
   /** An installed connector's, which the server runs: workflows have it too. */

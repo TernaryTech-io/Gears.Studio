@@ -104,6 +104,8 @@ const readOnly = computed(() => !props.canEdit || !isDevelopment.value)
 const environment = computed(() => environmentName(session.environment))
 // A workflow runs on the server, which has Gears' own node types and the installed connectors'.
 const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || ((t.standard || t.onServer) && !t.workerOnly)))
+/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond). One already there still shows what it is. */
+const offeredTypes = computed(() => nodeTypes.value.filter(t => isWorkflow.value || t.usage !== 'Workflow'))
 const dirty = computed(() => !!pipeline.value && (savedName.value === null || JSON.stringify(pipeline.value) !== JSON.stringify(loaded.value)))
 
 // Ask AI (AI-Studio-Plan step 4): for workflows, in Development, a chat that works on them. It
@@ -1015,7 +1017,7 @@ async function packageAdded() {
             :ran="ran" @open-nodes="openNodes" @open-node="openNode" />
           <!-- The node list: over the canvas's right edge, folding itself away -->
           <aside v-if="!readOnly" v-show="nodesOpen" class="pipeline-nodes" aria-label="Node types" @mouseenter="holdOpen" @mouseleave="foldSoon">
-            <NodePanel ref="nodePanel" :node-types="nodeTypes" :catalog="catalog" :has-worker="hasWorker" :refreshing="refreshing" :server-only="isWorkflow"
+            <NodePanel ref="nodePanel" :node-types="offeredTypes" :catalog="catalog" :has-worker="hasWorker" :refreshing="refreshing" :server-only="isWorkflow"
               :can-add-package="canEdit && isDevelopment" @add="addNode" @refresh="refreshCatalog" @close="nodesOpen = false" @add-package="packageOpen = true" />
           </aside>
         </div>
