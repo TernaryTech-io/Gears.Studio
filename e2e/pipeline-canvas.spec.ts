@@ -9,7 +9,9 @@ const retry = { attempts: 1, delaySeconds: 5, whenQuiet: false }
 const type = (key: string, name: string, kind: string, outputs: string[]) => ({
   key, name, category: kind, description: `${name}.`, gather: 'Item', changesShape: false, outputs, settings: [], assembly: null, kind, standard: true
 })
-const nodeTypes = [type('ManualTrigger', 'Manual', 'Trigger', ['Success']), type('SetValues', 'Set values', 'Transform', ['Success', 'Failure'])]
+const nodeTypes = [type('ManualTrigger', 'Manual', 'Trigger', ['Success']), type('SetValues', 'Set values', 'Transform', ['Success', 'Failure']),
+  { ...type('WebHookTrigger', 'Web hook', 'Trigger', ['Success']), usage: 'Workflow' }, { ...type('Respond', 'Respond', 'Core', ['Success']), usage: 'Workflow' },
+  { ...type('Code', 'Code', 'Core', ['Success']), usage: 'Pipeline', workerOnly: true }]
 const node = (id: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
   ({ id, type: id === 'start' ? 'ManualTrigger' : 'SetValues', name: id, worker: 'default', settings: {}, retry, position: { x, y }, ...extra })
 /** Three nodes, one connection, and a group around the last node. */
@@ -22,6 +24,8 @@ const staged = {
   name: 'staged', description: null, stages: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], connections: [],
   nodes: [node('first', 32, 80, { stage: 'one' })]
 }
+/** A pipeline with a trigger only workflows have, from before it wasn't offered there. */
+const hooked = { name: 'hooked', description: null, stages: [], connections: [], nodes: [{ ...node('first', 40, 40), type: 'WebHookTrigger' }] }
 type Flow = {
   nodes: { id: string; type: string; stage?: string; position: { x: number; y: number } }[]
   connections: { from: string; output: string; to: string }[]
@@ -47,6 +51,9 @@ async function serve(page: Page, role = 'Owner') {
     if (path === '/api/projects/p1/nodes') return json(route, { commit: 'abc', described: true, since: null, builtAt: null, nodeTypes, pipelines: [], unreadable: [], packages: [] })
     if (path === '/api/projects/p1/workflows')
       return json(route, { commit: 'abc', pipelines: [open, staged].map(f => ({ name: f.name, description: null, nodes: f.nodes.length, connections: f.connections.length, workers: [] })), unreadable: [] })
+    if (path === '/api/projects/p1/pipelines')
+      return json(route, { commit: 'abc', pipelines: [{ name: 'hooked', description: null, nodes: 1, connections: 0, workers: [] }], unreadable: [] })
+    if (path === '/api/projects/p1/pipelines/hooked') return json(route, { commit: 'abc', pipeline: hooked, issues: [] })
     for (const flow of [open, staged]) {
       if (path !== `/api/projects/p1/workflows/${flow.name}`) continue
       if (request.method() === 'GET') return json(route, { commit: 'abc', pipeline: flow, issues: [] })
@@ -265,4 +272,34 @@ test('A viewer sees the canvas and can change nothing', async ({ page }) => {
   await expect(nodeOf(page, 'first')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add a node' })).toHaveCount(0)
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+})
+
+test('The node list offers a pipeline and a workflow what each can run', async ({ page }) => {
+  await serve(page)
+  const list = page.getByRole('complementary', { name: 'Node types' })
+  const offered = async (words: string) => {
+    await list.getByRole('textbox', { name: 'Search nodes' }).fill(words)
+    return list.locator('.node-panel-item')
+  }
+  // A workflow: the web hook and Respond, not Code.
+  await show(page)
+  await page.getByRole('button', { name: 'Add a node' }).click()
+  await expect(await offered('web hook')).toHaveCount(1)
+  await expect(await offered('respond')).toHaveCount(1)
+  await expect(await offered('code')).toHaveCount(0)
+  // A pipeline: the reverse. One that has a web hook already still shows what it is.
+  await page.goto('/projects/p1/pipelines')
+  await page.getByRole('button', { name: 'hooked', exact: true }).click()
+  await nodeOf(page, 'first').dblclick({ position: { x: 60, y: 14 } })
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Web hook · Trigger')).toBeVisible()
+  await expect(dialog.getByText('has no node type')).toHaveCount(0)
+  // Not Escape: the window opens on Execute step, whose tooltip would take the first one.
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add a node' }).click()
+  await expect(await offered('code')).toHaveCount(1)
+  await expect(await offered('manual')).toHaveCount(1)
+  await expect(await offered('web hook')).toHaveCount(0)
+  await expect(await offered('respond')).toHaveCount(0)
 })

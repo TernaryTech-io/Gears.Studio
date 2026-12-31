@@ -6,14 +6,16 @@
 // one that hasn't been executes it first); a first step runs once, with sample values if it's given
 // any. Execute step runs Gears' own node types on the server, as a dry run.
 import { computed, ref, watch } from 'vue'
-import { api, appStubOf, errorText, type TriggerItemsResult, type RunNodeProfile, type EnvironmentSlug, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkItemStatus } from '../../api'
+import { api, appStubOf, errorText, type TriggerItemsResult, type RunNodeProfile, type EnvironmentSlug, type HookListenInfo, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkflowRunInfo, type WorkItemStatus } from '../../api'
 import { session } from '../../session'
+import { memberPath } from '../pages/expressions'
 import PipelineInspector from './PipelineInspector.vue'
+import HookListen from './HookListen.vue'
 import StepItems, { type ShownItem } from './StepItems.vue'
 import RunItems from './RunItems.vue'
 import ItemPath from './ItemPath.vue'
 import ProfileTable from './ProfileTable.vue'
-import { Alert, AlertTitle, Badge, Button, CopyButton, Dialog, DialogContent, DialogHeader, DialogTitle, FormField, Icon, Input, SelectMenu, Spinner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, Tooltip, TooltipContent, TooltipTrigger } from '@ternarytech-io/gears-ui'
+import { Alert, AlertDescription, AlertTitle, Badge, Button, CopyButton, Dialog, DialogContent, DialogHeader, DialogTitle, FormField, Icon, Input, SelectMenu, Spinner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, Tooltip, TooltipContent, TooltipTrigger } from '@ternarytech-io/gears-ui'
 import EmptyState from '../EmptyState.vue'
 import Segmented from '../Segmented.vue'
 import TabBar from '../TabBar.vue'
@@ -43,10 +45,12 @@ const props = defineProps<{
   canDecide?: boolean
   /** Whether it's a pipeline's or a workflow's: a Page action sends a workflow its rows together. */
   kind?: 'pipeline' | 'workflow'
+  /** Its name as it's saved, which its runs are kept under; null for a new one. */
+  savedName?: string | null
 }>()
 const open = defineModel<boolean>('open', { default: false })
 /** Execute step: the node, and with several sources the one shown, whose items alone it runs over (Trigger-Models-Plan decision 10). */
-const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string }]; remove: [id: string]; 'update:sample': [text: string]; decided: [] }>()
+const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string }]; remove: [id: string]; 'update:sample': [text: string]; decided: []; called: [info: HookListenInfo] }>()
 /** The run item whose path the Output side shows, if one. */
 const pathItem = ref<string | null>(null)
 watch(() => [props.nodeId, props.run?.runId], () => { pathItem.value = null })
@@ -98,7 +102,7 @@ const isValues = (v: unknown): v is Values => !!v && typeof v === 'object' && !A
 const firstOf = (data: unknown): Values | null => isValues(data) ? data : Array.isArray(data) && isValues(data[0]) ? data[0] : null
 /**
  * What the node gets: the source shown's items from the last execution; else, from a first step
- * before it, its test data or (a trigger with a model) its shape; for a first step, its own starting values.
+ * before it, its test data or the example its type says it sends; for a first step, its own starting values.
  */
 const inputSample = computed<Values | null>(() => {
   if (props.input?.kind === 'first') {
@@ -109,7 +113,8 @@ const inputSample = computed<Values | null>(() => {
   const executed = shown.items?.[0]?.state.values
   if (isValues(executed)) return executed
   const before = props.pipeline.nodes.find(n => n.id === shown.id)
-  if (before && !props.pipeline.connections.some(c => c.to === before.id)) return firstOf(before.testData) ?? null
+  if (before && !props.pipeline.connections.some(c => c.to === before.id))
+    return firstOf(before.testData) ?? firstOf(props.nodeTypes.find(t => t.key.toLowerCase() === before.type.toLowerCase())?.sends)
   return null
 })
 
@@ -175,7 +180,7 @@ const firstField = computed(() => sentFields.value.find(f => f.kind !== 'list')?
 const sentFields = computed(() => sends.value ? fieldsOf(sends.value) : [])
 function fieldsOf(value: JsonValue, path = ''): { path: string; kind: string; example: string }[] {
   if (value && typeof value === 'object' && !Array.isArray(value))
-    return Object.entries(value).flatMap(([key, v]) => fieldsOf(v, path ? `${path}.${key}` : key))
+    return Object.entries(value).flatMap(([key, v]) => fieldsOf(v, memberPath(path, key) ?? key))
   const kind = value === null ? 'text or empty' : Array.isArray(value) ? 'list' : typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'yes or no'
     : typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? 'date and time' : 'text'
   return [{ path, kind, example: value === null ? 'empty' : JSON.stringify(value) }]
@@ -193,6 +198,8 @@ const summary = computed(() => {
   return [...by.entries()]
 })
 const messages = computed(() => [...new Set((execution.value?.result.outcomes ?? []).filter(o => o.outcome !== 'Success' && o.message).map(o => o.message!))].slice(0, 5))
+/** What a step that went well says: what a dry run didn't do, a name the item doesn't have. */
+const notes = computed(() => [...new Set((execution.value?.result.outcomes ?? []).filter(o => o.outcome === 'Success' && o.message).map(o => o.message!))].slice(0, 5))
 const outcomeColor = (outcome: string) => outcome === 'Success' ? 'success' : outcome === 'Review' ? 'warning' : outcome === 'Failure' ? 'destructive' : 'secondary'
 // A web hook's address in the environment shown: each environment has its own.
 const stub = ref('')
@@ -202,6 +209,62 @@ const hookAddress = computed(() => {
   const path = String(node.value.settings.path ?? '').trim().replace(/^\/+|\/+$/g, '')
   return `${window.location.origin}/hooks/${session.environment}/${stub.value}/${path || '{path}'}`
 })
+/** The names in a web hook's starting values that a real call's item doesn't have. */
+const notInCall = computed(() => {
+  if (!hookAddress.value || !props.sample.trim() || sampleError.value) return []
+  const parsed = JSON.parse(props.sample) as Values | Values[]
+  // A file it takes goes in the value its trigger names.
+  const file = String(node.value?.settings.fileField ?? '').trim().split('.')[0]!.toLowerCase()
+  return [...new Set((Array.isArray(parsed) ? parsed : [parsed]).flatMap(v => Object.keys(v)))].filter(k => !['body', 'query', 'headers', 'method', file].includes(k.toLowerCase()))
+})
+
+// ---- Use a past call: a web hook's starting values from a call it had in Development, whose run kept them ----
+const pastOpen = ref(false)
+const pastCalls = ref<WorkflowRunInfo[]>([])
+const pastLoading = ref(false)
+const pastError = ref('')
+watch(() => [props.nodeId, props.savedName, open.value], () => { pastOpen.value = false })
+async function showPastCalls() {
+  pastOpen.value = !pastOpen.value
+  if (!pastOpen.value) return
+  pastCalls.value = []
+  pastError.value = ''
+  if (!props.savedName) return
+  pastLoading.value = true
+  try {
+    // Development's only: another environment's calls hold real data, and starting values go into the repository.
+    pastCalls.value = (await api.workflowRuns(props.projectId, props.savedName))
+      .filter(r => r.environment === 'development' && r.status !== 'Running' && r.trigger.startsWith('Web hook ')).slice(0, 10)
+  } catch (e) {
+    pastError.value = errorText(e, 'The calls couldn\'t be read.')
+  } finally {
+    pastLoading.value = false
+  }
+}
+async function usePastCall(run: WorkflowRunInfo) {
+  const trigger = node.value
+  if (!trigger) return
+  pastError.value = ''
+  try {
+    const found = (await api.workflowRun(props.projectId, run.id)).trace?.find(s => s.node === trigger.id)?.input[0]?.state.values
+    // Another node was opened meanwhile.
+    if (node.value?.id !== trigger.id) return
+    if (!isValues(found)) {
+      pastError.value = 'That call didn\'t start here: another trigger of the workflow took it.'
+      return
+    }
+    if (props.sample.trim() && !confirm('Replace its starting values with this call\'s?')) return
+    const values = JSON.parse(JSON.stringify(found)) as Values
+    // A run from before Gears left the trigger's secret out of the values may still hold it.
+    const secret = ['x-gears-secret', trigger.settings.check === 'secret' ? String(trigger.settings.header ?? '').trim().toLowerCase() : '']
+    if (isValues(values.headers))
+      values.headers = Object.fromEntries(Object.entries(values.headers).filter(([k]) => !secret.includes(k.toLowerCase())))
+    emit('update:sample', JSON.stringify(values, null, 2))
+    pastOpen.value = false
+  } catch (e) {
+    pastError.value = errorText(e, 'The call couldn\'t be read.')
+  }
+}
 const when = computed(() => execution.value ? new Date(execution.value.at).toLocaleTimeString() : '')
 </script>
 
@@ -240,7 +303,7 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
             Nothing comes before it: a run starts here with what it sends{{ shaped?.model ? `, in ${shaped.model}'s shape` : '' }}. Generate test data in that shape, or write your own.
           </p>
           <p v-else-if="sends" class="text-sm text-muted-foreground">
-            Nothing comes before it: a run starts here with the item it sends. Fill in an example to test the steps after it, and change its values to a real file's.
+            Nothing comes before it: a run starts here with the item it sends. Fill in an example to test the steps after it, and change its values to real ones.
           </p>
           <p v-else class="text-sm text-muted-foreground">Nothing comes before it: it runs once, with an empty item, as a run starts it. Give it values to start with, if it reads them.</p>
           <Alert variant="warning" v-if="shapeError"><Icon name="alert-triangle" /><AlertTitle>{{ shapeError }}</AlertTitle></Alert>
@@ -267,6 +330,28 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
             </Table>
             <div v-if="firstField" class="text-sm text-muted-foreground">The steps after it read these as <code>{{ '{' + '{ ' + firstField + ' }' + '}' }}</code>.</div>
           </div>
+          <div v-if="hookAddress && kind === 'workflow' && !readOnly && node" class="flex flex-wrap items-center gap-2">
+            <HookListen :key="node.id" :project-id="projectId" :pipeline="pipeline" :node-id="node.id" :sample="sample"
+              @called="info => emit('called', info)" @use="text => emit('update:sample', text)" />
+            <Button variant="outline" size="sm" :aria-expanded="pastOpen" @click="showPastCalls"><Spinner v-if="pastLoading" /><Icon v-else name="history" />Use a past call</Button>
+            <div v-if="pastOpen && !pastLoading" class="order-2 flex basis-full flex-col gap-2" data-testid="past-calls">
+              <p v-if="pastError" class="text-sm text-destructive">{{ pastError }}</p>
+              <p v-else-if="!pastCalls.length" class="text-sm text-muted-foreground">No calls in Development yet. Save the workflow and call its address, and the call is listed here. Or listen for one, without saving.</p>
+              <template v-if="pastCalls.length">
+                <p class="text-sm text-muted-foreground">Fills Starting values with what the call sent. They're saved in the project's repository, so take out anything private.</p>
+                <div class="flex flex-col rounded-lg border p-1">
+                  <button v-for="r in pastCalls" :key="r.id" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" @click="usePastCall(r)">
+                    <Badge :variant="r.status === 'Completed' ? 'success' : 'destructive'">{{ r.status }}</Badge>
+                    <span class="flex-1 truncate">{{ new Date(r.started).toLocaleString() }} · {{ r.trigger }}</span>
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+          <Alert v-if="notInCall.length" variant="warning" data-testid="not-in-call"><Icon name="alert-triangle" />
+            <AlertTitle>{{ `A real call has no ${notInCall.slice(0, 3).join(', ')} at the top level.` }}</AlertTitle>
+            <AlertDescription>What it sends is in <code>body</code>, <code>query</code>, <code>headers</code> and <code>method</code>. Put these in <code>body</code>, and read them as <code>{{ '{' + '{ ' + (memberPath('body', notInCall[0]!) ?? 'body') + ' }' + '}' }}</code>.</AlertDescription>
+          </Alert>
           <FormField label="Starting values (JSON)" :error="sampleError"
             description="An object, or a list of them for several items. Saved with the flow as its test data: Execute step and Run start from it, real runs never do." v-slot="{ attrs }">
             <Textarea v-bind="attrs" class="font-mono" :rows="8" :model-value="sample" :disabled="readOnly" :placeholder="sends ? 'Example fills this in' : '{ &quot;Account&quot;: &quot;A-1&quot; }'"
@@ -334,6 +419,7 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
             <ul v-if="messages.length" class="text-sm ps-4">
               <li v-for="m in messages" :key="m">{{ m }}</li>
             </ul>
+            <p v-for="m in notes" :key="m" class="text-sm text-muted-foreground" data-testid="step-note">{{ m }}</p>
             <div v-for="w in execution.result.writes" :key="w.model" class="text-sm text-muted-foreground">
               <Icon name="database" class="size-4" /> Would {{ [w.inserted ? `add ${w.inserted}` : '', w.updated ? `update ${w.updated}` : ''].filter(Boolean).join(' and ') }}
               in <code>{{ w.model }}</code>: a dry run writes nothing.

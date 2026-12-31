@@ -962,22 +962,31 @@ export interface PipelineSummary { name: string; description: string | null; nod
 export interface PipelineSet { commit: string | null; pipelines: PipelineSummary[]; unreadable: { file: string; error: string }[] }
 export interface PipelineState { commit: string | null; pipeline: PipelineDefinition; issues: PipelineIssue[] }
 /** A field of a node type's settings, for the inspector's form. */
+export interface SettingCondition { setting: string; values: string[]; and?: SettingCondition | null }
 export interface NodeSettingField {
   name: string; type: 'text' | 'boolean' | 'choice' | 'number' | 'date' | 'json'; label: string; description: string | null; required: boolean
   /** What it picks, so the inspector offers a picker: a model, a shape, a property (of the model the `of` setting names), a data source, a file or an expression. */
   picks?: 'model' | 'shape' | 'modelOrShape' | 'property' | 'dataSource' | 'file' | 'expression' | 'sourceModels' | 'filters' | 'anyModel' | 'conversions' | 'mappings'
-    | 'assignments' | 'cases' | 'script' | 'pairs' | 'secret' | 'names' | 'template' | 'message' | 'pipeline' | 'code' | 'credential' | 'option' | 'storage' | 'fileType' | 'searchEngine' | null
+    | 'assignments' | 'cases' | 'script' | 'pairs' | 'secret' | 'names' | 'template' | 'message' | 'pipeline' | 'code' | 'credential' | 'option' | 'storage' | 'fileType' | 'searchEngine' | 'fileSearch' | null
   of?: string | null
   /** For a data source: the kinds it takes (`Csv,Xlsx`); any when unset. For a credential: the shapes' keys. */
   kinds?: string | null
   /** For an option: the connector's options source (`s3.buckets`). */
   source?: string | null
+  /** For a template: the yes or no setting saying the text is Fixed (used as it's typed), shown as a switch above it. */
+  fixed?: string | null
+  /** For a template: it may be as long as a message. */
+  long?: boolean
   /** Its value when it isn't set: the settings class's initial value. */
   default?: unknown
   /** For a choice: the values it takes. */
   options?: string[] | null
-  /** When it shows: while `setting` has one of `values` (any set value when empty). Always when unset. */
-  when?: { setting: string; values: string[] } | null
+  /** For a choice: what each of its `options` is called, when any says; null for one that doesn't. */
+  labels?: (string | null)[] | null
+  /** The group it's in, folded away until it's opened; none when unset. */
+  group?: string | null
+  /** When it shows: while `setting` has one of `values` (any set value when empty), and `and` holds too. Always when unset. */
+  when?: SettingCondition | null
 }
 /** What a pipeline's settings can pick from: the project's models and shapes, its data sources, and Development's files. */
 /** Where a kind of automation's files are. */
@@ -1052,6 +1061,11 @@ export interface WorkflowRunInfo {
   id: string; workflow: string; environment: string; trigger: string; status: 'Running' | 'Completed' | 'Failed'; startedBy: string | null
   started: string; finished: string | null; milliseconds: number | null; error: string | null; trace: WorkflowStepTrace[] | null
 }
+/** A Web hook trigger waiting for a test call, and what came of it: the call's values, its answer's status and its run. */
+export interface HookListenInfo {
+  token: string; path: string; state: 'Listening' | 'Running' | 'Done' | 'Expired'; expires: string; refused: { at: string; reason: string }[]
+  status: number | null; values: Record<string, unknown> | null; run: WorkflowRunInfo | null; error: string | null
+}
 /** An item's state as a step gets and gives it: its values, its shape, and its fields' results. */
 export interface StepState {
   values: Record<string, unknown>; shape?: string | null
@@ -1096,6 +1110,8 @@ export interface NodeTypeInfo {
   package?: string | null
   /** It runs only in the Worker (the Code node): not in workflows, nor with Execute step. */
   workerOnly?: boolean
+  /** Where it's of use: a trigger only workflows have isn't offered in pipelines. */
+  usage?: 'Any' | 'Pipeline' | 'Workflow'
   /** The key of the connector it's part of. */
   connector?: string | null
   /** An installed connector's, which the server runs: workflows have it too. */
@@ -2432,6 +2448,11 @@ export const api = {
     request<TriggerItemsResult>('POST', `/projects/${id}/automation/trigger-items`, ask),
   runWorkflow: (id: string, workflow: PipelineDefinition, values?: Record<string, unknown>) =>
     request<WorkflowRunInfo>('POST', `/projects/${id}/workflows/run`, { workflow, values }),
+  /** Listens for a test call to a Web hook trigger, for the workflow as it's drawn; then how it goes, and stopping it. */
+  listenForCall: (id: string, workflow: PipelineDefinition, node: string) =>
+    request<HookListenInfo>('POST', `/projects/${id}/workflows/listen`, { workflow, node }),
+  listening: (id: string, token: string) => request<HookListenInfo>('GET', `/projects/${id}/workflows/listen/${encodeURIComponent(token)}`),
+  stopListening: (id: string, token: string) => request<void>('DELETE', `/projects/${id}/workflows/listen/${encodeURIComponent(token)}`),
   /** A project's workflow runs, newest first, without their traces. */
   workflowRuns: (id: string, workflow?: string) =>
     request<WorkflowRunInfo[]>('GET', `/projects/${id}/workflows/runs` + (workflow ? `?workflow=${encodeURIComponent(workflow)}` : '')),

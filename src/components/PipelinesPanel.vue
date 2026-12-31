@@ -24,7 +24,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Alert, AlertAction, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardHeader, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Icon, SectionLayout, Spinner, Textarea, Tooltip, TooltipContent, TooltipTrigger, useToast, type PanelListItem } from '@ternarytech-io/gears-ui'
 import {
   api, errorText, formatDate,
-  type NodeCatalogInfo, type PipelineChoices, type StepState, type PipelineDefinition, type PipelineIssue, type PipelineSet, type WorkflowRunInfo,
+  type HookListenInfo, type NodeCatalogInfo, type PipelineChoices, type StepState, type PipelineDefinition, type PipelineIssue, type PipelineSet, type WorkflowRunInfo,
   type PipelineRunDetail, type PipelineRunSummary, type WorkItemStatus, type HeldCount, type RunEventInfo
 } from '../api'
 import { isApiSource } from '../dataSources'
@@ -104,6 +104,8 @@ const readOnly = computed(() => !props.canEdit || !isDevelopment.value)
 const environment = computed(() => environmentName(session.environment))
 // A workflow runs on the server, which has Gears' own node types and the installed connectors'.
 const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || ((t.standard || t.onServer) && !t.workerOnly)))
+/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond). One already there still shows what it is. */
+const offeredTypes = computed(() => nodeTypes.value.filter(t => isWorkflow.value || t.usage !== 'Workflow'))
 const dirty = computed(() => !!pipeline.value && (savedName.value === null || JSON.stringify(pipeline.value) !== JSON.stringify(loaded.value)))
 
 // Ask AI (AI-Studio-Plan step 4): for workflows, in Development, a chat that works on them. It
@@ -673,6 +675,11 @@ function show(run: WorkflowRunInfo) {
   executions.value = next
   shownRun.value = run
 }
+/** A test call to a Web hook trigger that listened: its run, on the canvas. */
+function called(info: HookListenInfo) {
+  if (info.run) show(info.run)
+  if (runsOpen.value) loadRuns()
+}
 const runsOpen = ref(false)
 const runs = ref<WorkflowRunInfo[]>([])
 const runsLoading = ref(false)
@@ -1015,7 +1022,7 @@ async function packageAdded() {
             :ran="ran" @open-nodes="openNodes" @open-node="openNode" />
           <!-- The node list: over the canvas's right edge, folding itself away -->
           <aside v-if="!readOnly" v-show="nodesOpen" class="pipeline-nodes" aria-label="Node types" @mouseenter="holdOpen" @mouseleave="foldSoon">
-            <NodePanel ref="nodePanel" :node-types="nodeTypes" :catalog="catalog" :has-worker="hasWorker" :refreshing="refreshing" :server-only="isWorkflow"
+            <NodePanel ref="nodePanel" :node-types="offeredTypes" :catalog="catalog" :has-worker="hasWorker" :refreshing="refreshing" :server-only="isWorkflow"
               :can-add-package="canEdit && isDevelopment" @add="addNode" @refresh="refreshCatalog" @close="nodesOpen = false" @add-package="packageOpen = true" />
           </aside>
         </div>
@@ -1042,9 +1049,9 @@ async function packageAdded() {
         </nav>
       </div>
       <NodeModal v-model:open="modalOpen" :pipeline="pipeline" :node-id="modalNode" :node-types="nodeTypes" :issues="issues" :read-only="readOnly"
-        :choices="choices" :project-id="projectId" :executions="executions" :running="running" :input="modalInput" :kind="isWorkflow ? 'workflow' : 'pipeline'"
+        :choices="choices" :project-id="projectId" :executions="executions" :running="running" :input="modalInput" :kind="isWorkflow ? 'workflow' : 'pipeline'" :saved-name="savedName"
         :sample="modalNode ? samples[modalNode] ?? testDataText(modalNode) : ''" @update:sample="v => modalNode && setSample(modalNode, v)"
-        :run="modalRun" :can-decide="canEdit" @decided="decided" @execute="(id, from) => execute(id, 0, from)" @remove="removeFromModal" />
+        :run="modalRun" :can-decide="canEdit" @decided="decided" @called="called" @execute="(id, from) => execute(id, 0, from)" @remove="removeFromModal" />
 
       <!-- Run: the values it starts with -->
       <Dialog v-model:open="runOpen"><DialogContent class="sm:max-w-lg"><DialogHeader><DialogTitle>{{ `Run ${pipeline.name}` }}</DialogTitle><DialogDescription>{{ isWorkflow ? 'On Development, as it\'s drawn now. It writes for real.' : `In ${environment}'s Worker, as it was saved. It writes for real.` }}</DialogDescription></DialogHeader>
@@ -1052,7 +1059,7 @@ async function packageAdded() {
           <Textarea v-bind="attrs" v-model="runValues" class="font-mono" :rows="6" placeholder='{ "Amount": 120 }' />
         </FormField>
         <div v-if="runExample" class="flex items-center gap-2 mt-2">
-          <span class="text-sm text-muted-foreground flex-1">{{ runExample.node }} sends an item in this shape. Change its values to a real file's.</span>
+          <span class="text-sm text-muted-foreground flex-1">{{ runExample.node }} sends an item in this shape. Change its values to real ones.</span>
           <Button variant="outline" size="sm" @click="runValues = JSON.stringify(runExample.values, null, 2)"><Icon name="wand" />Example</Button>
         </div>
         

@@ -67,17 +67,22 @@ export function locationFields(view: StorageView, values: LocationValues): NodeS
 
 /**
  * The settings a form shows: each always, or while the setting it depends on shows and has one of
- * its values (any set value when it names none).
+ * its values (any set value when it names none); with several conditions, while all hold.
  */
 export function shownFields(fields: NodeSettingField[], values: Record<string, unknown>): NodeSettingField[] {
-  const shows = (f: NodeSettingField, depth = 0): boolean => {
-    if (!f.when) return true
-    const other = fields.find(x => x.name.toLowerCase() === f.when!.setting.toLowerCase())
-    if (other && depth < 5 && !shows(other, depth + 1)) return false
-    const value = String(values[other?.name ?? f.when.setting] ?? other?.default ?? '')
-    return f.when.values.length ? f.when.values.some(v => v.toLowerCase() === value.toLowerCase()) : !!value && value.toLowerCase() !== 'none'
+  return fields.filter(f => fieldShows(fields, f, (name, other) => values[other?.name ?? name]))
+}
+
+/** Whether a setting shows, by the values the others have (`valueOf`; undefined for one that isn't set, which has its default). */
+export function fieldShows(fields: NodeSettingField[], field: NodeSettingField, valueOf: (name: string, field?: NodeSettingField) => unknown, depth = 0): boolean {
+  for (let when = field.when; when; when = when.and) {
+    const { setting, values } = when
+    const other = fields.find(x => x.name.toLowerCase() === setting.toLowerCase())
+    if (other && depth < 5 && !fieldShows(fields, other, valueOf, depth + 1)) return false
+    const value = String(valueOf(setting, other) ?? other?.default ?? '').toLowerCase()
+    if (values.length ? !values.some(v => v.toLowerCase() === value) : !value || value === 'none') return false
   }
-  return fields.filter(f => shows(f))
+  return true
 }
 
 /** The settings before one in its form, which its picker's choices can depend on. */

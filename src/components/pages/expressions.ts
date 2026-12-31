@@ -457,6 +457,27 @@ export function evaluateText(text: string, names: NameReader, escape?: (text: st
 }
 
 /**
+ * JSON with expressions in it, as the server's Respond node writes it: a value inside a text goes in
+ * escaped, elsewhere as a JSON value (text in quotes), so the JSON still reads.
+ */
+export function evaluateJson(text: string, names: NameReader): string {
+  let inText = false
+  let escaped = false
+  return read(text).parts.map(p => {
+    if ('node' in p) {
+      const v = evaluate(p.node, names)
+      return inText ? JSON.stringify(display(v)).slice(1, -1) : JSON.stringify(v) ?? 'null'
+    }
+    for (const c of p.text) {
+      if (escaped) escaped = false
+      else if (c === '\\' && inText) escaped = true
+      else if (c === '"') inText = !inText
+    }
+    return p.text
+  }).join('')
+}
+
+/**
  * A bound property's value as its kind takes it: yes/no as set or not, a number or null, text,
  * a list of text (tags, dates), or the value as it is.
  */
@@ -536,6 +557,16 @@ export function recordsIn(text: string): { model: string; source: string | null 
   }
   for (const part of read(text).parts) if ('node' in part) walk(part.node)
   return [...found.values()]
+}
+
+/**
+ * A member's path as an expression reads it: `body.name`, or `headers['content-type']` for a key
+ * that isn't a name. Null when none can be written (a first name that isn't one).
+ */
+export function memberPath(path: string, key: string): string | null {
+  if (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(key)) return path ? `${path}.${key}` : key
+  if (!path || /[\\\n]/.test(key) || (key.includes("'") && key.includes('"'))) return null
+  return key.includes("'") ? `${path}["${key}"]` : `${path}['${key}']`
 }
 
 /** The names an expression reads (not the functions it calls), each once; throws an ExpressionError when it doesn't read. */
