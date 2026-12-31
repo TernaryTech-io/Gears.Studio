@@ -11,7 +11,7 @@ import type { DropdownItem } from '@ternarytech-io/gears-ui'
 import type { PageDataSchema } from '../../api'
 import { projectSchema } from '../pages/pageData'
 import { vFloating } from '../../floating'
-import { ExpressionError, FUNCTIONS, display, evaluateText, hasExpression, namesIn, read, recordCompletionAt } from '../pages/expressions'
+import { ExpressionError, FUNCTIONS, display, evaluateText, hasExpression, memberPath, namesIn, read, recordCompletionAt } from '../pages/expressions'
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Dropdown, Icon } from '@ternarytech-io/gears-ui'
 
 const props = withDefaults(defineProps<{
@@ -35,7 +35,8 @@ const expanding = ref(false)
 const large = ref<{ focus: () => void } | null>(null)
 const field = ref<HTMLTextAreaElement | null>(null)
 
-interface Suggestion { label: string; detail: string; insert: string; description?: string }
+/** `overDot`: it's put in place of the dot before it (`headers.` and content-type give `headers['content-type']`). */
+interface Suggestion { label: string; detail: string; insert: string; description?: string; overDot?: boolean }
 const kindOf = (v: unknown) => v === null || v === undefined ? 'empty' : Array.isArray(v) ? 'list' : typeof v === 'object' ? 'object'
   : typeof v === 'boolean' ? 'yes/no' : typeof v === 'number' ? 'number' : 'text'
 
@@ -76,10 +77,14 @@ function valueAt(path: Segment[]): unknown {
   return value
 }
 
-/** An object's members as suggestions; a list of objects also as its first item ("rows[0]"). */
-function membersOf(value: unknown): Suggestion[] {
+/** An object's members as suggestions; a list of objects also as its first item ("rows[0]"). `after` a dot, one whose key isn't a name too. */
+function membersOf(value: unknown, after = false): Suggestion[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return []
   return Object.entries(value as Record<string, unknown>).flatMap(([key, v]) => {
+    if (memberPath('', key) === null) {
+      const indexed = after ? memberPath('x', key)?.slice(1) : null
+      return indexed ? [{ label: key, detail: kindOf(v), insert: indexed, description: example(v), overDot: true }] : []
+    }
     const own: Suggestion = { label: key, detail: kindOf(v), insert: key, description: example(v) }
     return Array.isArray(v) && v.length && v[0] && typeof v[0] === 'object'
       ? [own, { label: `${key}[0]`, detail: 'its first', insert: `${key}[0]`, description: `The first of ${key}: ${key}[0].name` }]
@@ -122,7 +127,7 @@ function suggestionsFor(path: Segment[]): Suggestion[] {
     return [...membersOf(props.sample), ...FUNCTIONS.map(f => ({ label: f.signature, detail: 'function', insert: `${f.name}(`, description: f.description }))]
   const value = valueAt(path)
   if (Array.isArray(value)) return [{ label: 'length', detail: 'number', insert: 'length', description: 'How many there are.' }]
-  return membersOf(value)
+  return membersOf(value, true)
 }
 
 // ---- Completion ----
@@ -141,7 +146,10 @@ function update() {
   if (!spot) return close()
   const partial = spot.partial.toLowerCase()
   const found = (inRecord ? recordSuggestions(inRecord) : suggestionsFor((spot as { path: Segment[] }).path))
-    .filter(s => s.insert.toLowerCase().startsWith(partial) || (partial.length > 1 && s.insert.toLowerCase().includes(partial)))
+    .filter(s => {
+      const name = (s.overDot ? s.label : s.insert).toLowerCase()
+      return name.startsWith(partial) || (partial.length > 1 && name.includes(partial))
+    })
     .slice(0, 50)
   if (!found.length || (found.length === 1 && found[0]!.insert === spot.partial)) return close()
   suggestions.value = found
@@ -167,7 +175,7 @@ async function replace(from: number, to: number, insert: string) {
   el.setSelectionRange(caret, caret)
   caretAt = caret
 }
-const accept = (s: Suggestion) => at.value && replace(at.value.from, at.value.to, s.insert)
+const accept = (s: Suggestion) => at.value && replace(at.value.from - (s.overDot ? 1 : 0), at.value.to, s.insert)
 
 async function onInput(event: Event) {
   const el = event.target as HTMLTextAreaElement
@@ -226,7 +234,10 @@ const paths = computed(() => {
   const walk = (value: unknown, path: string, depth: number) => {
     if (found.length >= 60 || depth > 4) return
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) walk(v, path ? `${path}.${k}` : k, depth + 1)
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const at = memberPath(path, k)
+        if (at) walk(v, at, depth + 1)
+      }
     } else if (Array.isArray(value) && value.length && value[0] && typeof value[0] === 'object') {
       walk(value[0], `${path}[0]`, depth + 1)
     } else if (path) found.push({ path, value })

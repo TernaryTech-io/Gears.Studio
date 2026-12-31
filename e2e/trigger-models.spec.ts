@@ -22,6 +22,11 @@ const nodeTypes = [
   { key: 'PageActionTrigger', name: 'Page action', category: 'Triggers', description: 'Starts a run from a page.', gather: 'Item', changesShape: false, outputs: ['Success'],
     settings: [field('model', 'Model', { picks: 'anyModel' }), { ...field('runs', 'Runs'), type: 'choice', options: ['oncePerRow', 'onceForAllRows'], default: 'oncePerRow' }],
     assembly: null, kind: 'Trigger', standard: true },
+  { key: 'WebHookTrigger', name: 'Web hook', category: 'Triggers', description: 'Starts a run when another system calls its address.', gather: 'Item', changesShape: false, outputs: ['Success'],
+    settings: [field('path', 'Path', { required: true }), field('check', 'Check'), field('header', 'Header')], assembly: null, kind: 'Trigger', standard: true,
+    sends: { body: { name: 'Jordan Lee' }, query: { page: '1' }, headers: { 'content-type': 'application/json' }, method: 'POST' } },
+  { key: 'Respond', name: 'Respond', category: 'Core', description: 'Answers the web hook call.', gather: 'Item', changesShape: false, outputs: ['Success', 'Failure'],
+    settings: [field('body', 'Body', { picks: 'template' })], assembly: null, kind: 'Core', standard: true },
   { key: 'SetValues', name: 'Set values', category: 'Transform & Map', description: 'Sets values.', gather: 'Item', changesShape: true, outputs: ['Success', 'Failure'],
     settings: [{ ...field('values', 'Values', { picks: 'assignments' }), type: 'json' }], assembly: null, kind: 'Transform', standard: true }
 ]
@@ -48,6 +53,14 @@ const mail = {
     { id: 'set', type: 'SetValues', name: 'Greet', worker: 'default', settings: {}, retry, position: { x: 320, y: 140 } }
   ]
 }
+const hook = {
+  name: 'hello', description: null, stages: [], connections: [{ from: 'hook', output: 'Success', to: 'reply' }],
+  nodes: [
+    { id: 'hook', type: 'WebHookTrigger', name: 'Called', worker: 'default', settings: { path: 'hello', check: 'secret', header: 'X-Shop-Key' }, retry, position: { x: 40, y: 40 } },
+    { id: 'reply', type: 'Respond', name: 'Answer', worker: 'default', settings: {}, retry, position: { x: 320, y: 40 } }
+  ]
+}
+const call = (id: string, environment: string, trigger: string) => ({ id, workflow: 'hello', environment, trigger, status: 'Completed', startedBy: null, started: at, finished: at, milliseconds: 4, error: null, trace: null })
 const customer = (n: number) => ({ Id: `${n}`.padStart(32, '0'), Name: `Ada ${n}`, Email: `ada${n}@example.com` })
 
 async function serve(page: Page) {
@@ -78,7 +91,15 @@ async function serve(page: Page) {
     if (path === '/api/projects/p1/nodes') return json(route, { commit: 'abc', described: true, since: null, builtAt: null, nodeTypes, pipelines: [], unreadable: [], packages: [] })
     if (path === '/api/projects/p1/workflows')
       return json(route, { commit: 'abc', pipelines: [{ name: 'greet', description: null, nodes: 2, connections: 1, workers: [] }, { name: 'review', description: null, nodes: 1, connections: 0, workers: [] },
-        { name: 'mail', description: null, nodes: 3, connections: 2, workers: [] }], unreadable: [] })
+        { name: 'mail', description: null, nodes: 3, connections: 2, workers: [] }, { name: 'hello', description: null, nodes: 2, connections: 1, workers: [] }], unreadable: [] })
+    if (path === '/api/projects/p1/workflows/hello' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: hook, issues: [] })
+    if (path === '/api/projects/p1/workflows/runs')
+      return json(route, [call('r1', 'development', 'Web hook hello'), call('r2', 'production', 'Web hook hello'), call('r3', 'development', 'Manual')])
+    if (path === '/api/projects/p1/workflows/runs/r1') {
+      const state = { values: { body: { name: 'Ada' }, query: {}, headers: { 'user-agent': 'Bruno', 'x-shop-key': 'kept-secret' }, method: 'POST' } }
+      return json(route, { ...call('r1', 'development', 'Web hook hello'), trace: [{ node: 'hook', type: 'WebHookTrigger', started: at, milliseconds: 1,
+        input: [{ input: 0, output: null, state, source: null, emitted: false }], inputTotal: 1, outcomes: [], items: [], total: 0 }] })
+    }
     if (path === '/api/projects/p1/workflows/greet' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: workflow, issues: [] })
     if (path === '/api/projects/p1/workflows/mail' && request.method() === 'GET') return json(route, { commit: 'abc', pipeline: mail, issues: [] })
     if (path === '/api/projects/p1/pipelines/step') {
@@ -298,4 +319,59 @@ test('Expand opens a workflow {{ }} field in a dialog over the step\'s, with its
   await expect(dialog).toBeHidden()
   await expect(step).toBeVisible()
   await expect(value).toHaveValue('Hello {{ rows[0].Name }}')
+})
+
+test('A web hook shows what a call sends, takes a past call as its starting values, and Respond reads them', async ({ page }) => {
+  await serve(page)
+  page.on('dialog', d => d.accept())
+  await page.goto('/projects/p1/workflows')
+  await page.getByRole('button', { name: 'hello', exact: true }).click()
+
+  // Respond with nothing tried yet: its fields are the trigger's example. Text needs no {{ }}.
+  await page.getByText('Answer', { exact: true }).first().dblclick()
+  const dialog = page.getByRole('dialog')
+  const body = dialog.getByRole('combobox', { name: 'Body' })
+  const result = dialog.getByTestId('expression-result')
+  await body.fill('{ "ok": true }')
+  await expect(dialog.getByText('Put the expression in')).toHaveCount(0)
+  await body.fill('Hi {{ name }}')
+  await expect(result).toContainText('The input has no value named name: it has body, query, headers, method')
+  await body.fill('Hi {{ body.name }}')
+  await expect(result).toContainText('"Hi Jordan Lee"')
+  // A header's name isn't a name in an expression: it goes in brackets, inserted or completed.
+  await body.fill('')
+  await dialog.getByRole('button', { name: 'Insert field' }).click()
+  await page.getByRole('menuitem', { name: /content-type/ }).click()
+  await expect(body).toHaveValue("{{ headers['content-type'] }}")
+  await expect(result).toContainText('"application/json"')
+  await body.fill('')
+  await body.pressSequentially('{{headers.con')
+  await body.press('Enter')
+  await expect(body).toHaveValue("{{ headers['content-type'] }}")
+  await body.fill('Hi {{ body.name }}')
+  await dialog.screenshot({ path: test.info().outputPath('respond.png') })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // The trigger: values a call wouldn't have are said so.
+  await page.getByText('Called', { exact: true }).first().dblclick()
+  const starting = dialog.getByRole('textbox', { name: /Starting values/ })
+  await starting.fill('{ "name": "Jacob" }')
+  await expect(dialog.getByTestId('not-in-call')).toContainText('body.name')
+  // Development's calls only, and only a web hook's. The trigger's secret, kept by an older run, stays out.
+  await dialog.getByRole('button', { name: 'Use a past call' }).click()
+  const calls = dialog.getByTestId('past-calls').getByRole('button', { name: /Web hook hello/ })
+  await expect(calls).toHaveCount(1)
+  await dialog.screenshot({ path: test.info().outputPath('past-calls.png') })
+  await calls.click()
+  await expect(starting).toHaveValue(/"name": "Ada"/)
+  await expect(starting).toHaveValue(/"user-agent": "Bruno"/)
+  expect(await starting.inputValue()).not.toContain('kept-secret')
+  await expect(dialog.getByTestId('not-in-call')).toHaveCount(0)
+  await dialog.screenshot({ path: test.info().outputPath('trigger.png') })
+  await page.keyboard.press('Escape')
+
+  // And Respond's preview is that call's.
+  await page.getByText('Answer', { exact: true }).first().dblclick()
+  await expect(result).toContainText('"Hi Ada"')
 })

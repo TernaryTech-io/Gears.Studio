@@ -538,6 +538,16 @@ export function recordsIn(text: string): { model: string; source: string | null 
   return [...found.values()]
 }
 
+/**
+ * A member's path as an expression reads it: `body.name`, or `headers['content-type']` for a key
+ * that isn't a name. Null when none can be written (a first name that isn't one).
+ */
+export function memberPath(path: string, key: string): string | null {
+  if (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(key)) return path ? `${path}.${key}` : key
+  if (!path || /[\\\n]/.test(key) || (key.includes("'") && key.includes('"'))) return null
+  return key.includes("'") ? `${path}["${key}"]` : `${path}['${key}']`
+}
+
 /** The names an expression reads (not the functions it calls), each once; throws an ExpressionError when it doesn't read. */
 export function namesIn(text: string): string[] {
   const found = new Set<string>()

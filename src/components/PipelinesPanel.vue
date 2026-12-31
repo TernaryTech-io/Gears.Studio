@@ -1042,7 +1042,7 @@ async function packageAdded() {
         </nav>
       </div>
       <NodeModal v-model:open="modalOpen" :pipeline="pipeline" :node-id="modalNode" :node-types="nodeTypes" :issues="issues" :read-only="readOnly"
-        :choices="choices" :project-id="projectId" :executions="executions" :running="running" :input="modalInput" :kind="isWorkflow ? 'workflow' : 'pipeline'"
+        :choices="choices" :project-id="projectId" :executions="executions" :running="running" :input="modalInput" :kind="isWorkflow ? 'workflow' : 'pipeline'" :saved-name="savedName"
         :sample="modalNode ? samples[modalNode] ?? testDataText(modalNode) : ''" @update:sample="v => modalNode && setSample(modalNode, v)"
         :run="modalRun" :can-decide="canEdit" @decided="decided" @execute="(id, from) => execute(id, 0, from)" @remove="removeFromModal" />
 
@@ -1052,7 +1052,7 @@ async function packageAdded() {
           <Textarea v-bind="attrs" v-model="runValues" class="font-mono" :rows="6" placeholder='{ "Amount": 120 }' />
         </FormField>
         <div v-if="runExample" class="flex items-center gap-2 mt-2">
-          <span class="text-sm text-muted-foreground flex-1">{{ runExample.node }} sends an item in this shape. Change its values to a real file's.</span>
+          <span class="text-sm text-muted-foreground flex-1">{{ runExample.node }} sends an item in this shape. Change its values to real ones.</span>
           <Button variant="outline" size="sm" @click="runValues = JSON.stringify(runExample.values, null, 2)"><Icon name="wand" />Example</Button>
         </div>
         
