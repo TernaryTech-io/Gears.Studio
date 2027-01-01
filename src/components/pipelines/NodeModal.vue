@@ -6,7 +6,7 @@
 // one that hasn't been executes it first); a first step runs once, with sample values if it's given
 // any. Execute step runs Gears' own node types on the server, as a dry run.
 import { computed, ref, watch } from 'vue'
-import { api, appStubOf, errorText, type TriggerItemsResult, type RunNodeProfile, type EnvironmentSlug, type HookListenInfo, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkflowRunInfo, type WorkItemStatus } from '../../api'
+import { api, appStubOf, errorText, type TriggerItemsResult, type RecordShape, type RunNodeProfile, type EnvironmentSlug, type HookListenInfo, type JsonValue, type NodeTypeInfo, type PipelineChoices, type PipelineDefinition, type PipelineIssue, type StepResult, type WorkflowRunInfo, type WorkItemStatus } from '../../api'
 import { session } from '../../session'
 import { memberPath } from '../pages/expressions'
 import PipelineInspector from './PipelineInspector.vue'
@@ -49,8 +49,8 @@ const props = defineProps<{
   savedName?: string | null
 }>()
 const open = defineModel<boolean>('open', { default: false })
-/** Execute step: the node, and with several sources the one shown, whose items alone it runs over (Trigger-Models-Plan decision 10). */
-const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string }]; remove: [id: string]; 'update:sample': [text: string]; decided: []; called: [info: HookListenInfo] }>()
+/** Execute step: the node, and with several sources the one shown, whose items alone it runs over (Trigger-Models-Plan decision 10); `sample` for a record node's sample data. */
+const emit = defineEmits<{ execute: [id: string, from?: { id: string; output: string } | 'sample']; remove: [id: string]; 'update:sample': [text: string]; decided: []; called: [info: HookListenInfo] }>()
 /** The run item whose path the Output side shows, if one. */
 const pathItem = ref<string | null>(null)
 watch(() => [props.nodeId, props.run?.runId], () => { pathItem.value = null })
@@ -95,6 +95,58 @@ const source = ref(0)
 watch(() => props.nodeId, () => { source.value = 0 })
 const sources = computed(() => props.input?.kind === 'from' ? props.input.sources : [])
 const current = computed(() => sources.value[source.value] ?? sources.value[0] ?? null)
+// ---- A record node (Create, Update, Upsert Record): sample data in From Type's shape, whatever comes before it ----
+const fromTypes: Record<string, { setting: string; label: string; pick: string }> = {
+  model: { setting: 'fromModel', label: 'model', pick: 'From model' }, shape: { setting: 'fromShape', label: 'shape', pick: 'From shape' },
+  filetype: { setting: 'fromFileType', label: 'file type', pick: 'From file type' }
+}
+const savesRecord = computed(() => !!info.value?.settings.some(s => s.name === 'fromType'))
+/** What From Type picks from; null for JSON. */
+const fromType = computed(() => savesRecord.value ? fromTypes[String(node.value?.settings.fromType ?? 'json').toLowerCase()] ?? null : null)
+const fromName = computed(() => fromType.value ? String(node.value?.settings[fromType.value.setting] ?? '') : '')
+/** What the Input side shows: the step before's items, or the sample data. */
+const side = ref<'step' | 'sample'>('sample')
+watch(() => [props.nodeId, open.value], () => { side.value = sources.value.some(s => s.items !== null) ? 'step' : 'sample' }, { immediate: true })
+const sides = [{ label: 'Step before', value: 'step' }, { label: 'Sample data', value: 'sample' }]
+const showsSample = computed(() => props.input?.kind === 'first' || (savesRecord.value && side.value === 'sample'))
+const fromShape = ref<RecordShape | null>(null)
+const fromError = ref('')
+/** The sample data as it was last made here, so picking another model replaces it only when it hasn't been changed. */
+let made = ''
+watch(() => [open.value, node.value?.id, fromName.value, fromType.value?.setting] as const, async ([isOpen, id, name], was) => {
+  if (!isOpen || id !== was?.[1]) made = ''
+  fromShape.value = null
+  fromError.value = ''
+  if (!isOpen || !name) return
+  // Picked just now, in this node's window, rather than there when it opened.
+  const picked = !!was?.[0] && was[1] === id
+  try {
+    const found = await api.recordShape(props.projectId, { name })
+    if (fromName.value !== name || node.value?.id !== id) return
+    fromShape.value = found
+    if (picked && !props.readOnly && (!props.sample.trim() || props.sample === made)) useSample(found.items)
+  } catch (e) {
+    if (fromName.value === name) fromError.value = errorText(e, `${name} couldn't be read.`)
+  }
+}, { immediate: true })
+function useSample(items: RecordShape['items']) {
+  made = JSON.stringify(items.length === 1 ? items[0] : items, null, 2)
+  emit('update:sample', made)
+}
+async function generateSample() {
+  if (props.sample.trim() && props.sample !== made && !confirm('Replace its sample data with new records?')) return
+  const name = fromName.value
+  generating.value = true
+  try {
+    const found = await api.recordShape(props.projectId, { name, count: testCount.value, seed: ++seed })
+    if (fromName.value === name) useSample(found.items)
+  } catch (e) {
+    fromError.value = errorText(e, 'Sample data couldn\'t be made.')
+  } finally {
+    generating.value = false
+  }
+}
+
 // ---- The first input item, for the {{ }} fields (Trigger-Models-Plan step 8) ----
 type Values = Record<string, unknown>
 const isValues = (v: unknown): v is Values => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -105,6 +157,7 @@ const firstOf = (data: unknown): Values | null => isValues(data) ? data : Array.
  * before it, its test data or the example its type says it sends; for a first step, its own starting values.
  */
 const inputSample = computed<Values | null>(() => {
+  if (savesRecord.value && showsSample.value) return ownSample()
   if (props.input?.kind === 'first') {
     try { return firstOf(props.sample.trim() ? JSON.parse(props.sample) : null) ?? (isValues(sends.value) ? sends.value : null) } catch { return null }
   }
@@ -114,12 +167,22 @@ const inputSample = computed<Values | null>(() => {
   if (isValues(executed)) return executed
   const before = props.pipeline.nodes.find(n => n.id === shown.id)
   if (before && !props.pipeline.connections.some(c => c.to === before.id))
-    return firstOf(before.testData) ?? firstOf(props.nodeTypes.find(t => t.key.toLowerCase() === before.type.toLowerCase())?.sends)
-  return null
+    return firstOf(before.testData) ?? firstOf(props.nodeTypes.find(t => t.key.toLowerCase() === before.type.toLowerCase())?.sends) ?? ownSample()
+  return ownSample()
 })
+/** A record node's sample data, or its From Type's shape until it has some; nothing for other nodes. */
+function ownSample(): Values | null {
+  if (!savesRecord.value) return null
+  try { return firstOf(props.sample.trim() ? JSON.parse(props.sample) : null) ?? fromShape.value?.items[0] ?? null } catch { return null }
+}
 
 function executeShown() {
   if (!node.value) return
+  // With nothing in the sample, it runs over what the step before sends.
+  if (savesRecord.value && side.value === 'sample' && props.input?.kind === 'from') {
+    if (props.sample.trim()) return emit('execute', node.value.id, 'sample')
+    side.value = 'step'
+  }
   const shown = sources.value.length > 1 ? current.value : null
   emit('execute', node.value.id, shown ? { id: shown.id, output: shown.output } : undefined)
 }
@@ -279,7 +342,7 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
         </div>
         <div class="ms-auto flex items-center gap-2">
           <Tooltip><TooltipTrigger as-child>
-            <Button :disabled="!executable || busy || readOnly || !!sampleError" @click="executeShown"><Spinner v-if="running === node.id" /><Icon v-else name="player-play" />Execute step</Button>
+            <Button :disabled="!executable || busy || readOnly || (showsSample && !!sampleError)" @click="executeShown"><Spinner v-if="running === node.id" /><Icon v-else name="player-play" />Execute step</Button>
           </TooltipTrigger><TooltipContent>{{ executable ? 'Run it over the input, on the server. A dry run: nothing is written.' : info?.workerOnly ? 'Code runs only in the Worker.' : 'Your own node types run only in the Worker.' }}</TooltipContent></Tooltip>
           <Button v-if="!readOnly" variant="ghost" size="icon" aria-label="Remove the node" @click="emit('remove', node.id)" class="text-destructive"><Icon name="trash" /></Button>
         </div>
@@ -298,6 +361,28 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
         </div>
         <EmptyState v-if="run" icon="route" title="Each item's own way in"
           description="This node's items in the run are on the right. Open one to see the values it arrived with, and what each node before it changed." />
+        <template v-else-if="savesRecord && showsSample">
+          <div v-if="input?.kind === 'from'" class="border-b px-3 py-2"><Segmented v-model="side" :items="sides" aria-label="Input is" /></div>
+          <div class="p-4 flex flex-col gap-3 overflow-auto" data-testid="record-sample">
+            <p v-if="!fromType" class="text-sm text-muted-foreground">Paste JSON in the shape this step gets. The properties' <code>{{ '{' + '{ }' + '}' }}</code> are completed from it and tried on it.</p>
+            <p v-else-if="!fromName" class="text-sm text-muted-foreground">Pick {{ fromType.pick }} to get sample data in its shape.</p>
+            <template v-else>
+              <p class="text-sm text-muted-foreground">Sample data in the {{ fromType.label }} {{ fromName }}'s shape. The properties' <code>{{ '{' + '{ }' + '}' }}</code> are completed from it and tried on it.</p>
+              <Alert v-if="fromError" variant="warning"><Icon name="alert-triangle" /><AlertTitle>{{ fromError }}</AlertTitle></Alert>
+              <div class="flex items-end gap-2">
+                <FormField label="Records" style="width: 6rem" v-slot="{ attrs }">
+                  <Input v-bind="attrs" v-model.number="testCount" type="number" min="1" max="50" :disabled="readOnly" aria-label="How many records" class="h-8" />
+                </FormField>
+                <Button size="sm" :disabled="readOnly || generating || !(testCount >= 1 && testCount <= 50)" @click="generateSample"><Spinner v-if="generating" /><Icon v-else name="wand" />Generate sample data</Button>
+              </div>
+            </template>
+            <FormField label="Sample data (JSON)" :error="sampleError"
+              description="An object, or a list of them for several items. Saved with the flow for testing: Execute step runs over it. A real run reads what the step before sends." v-slot="{ attrs }">
+              <Textarea v-bind="attrs" class="font-mono min-h-72" :rows="16" :model-value="sample" :disabled="readOnly" placeholder="{ &quot;body&quot;: { &quot;title&quot;: &quot;Hello&quot; } }" spellcheck="false"
+                @update:model-value="v => emit('update:sample', String(v ?? ''))" />
+            </FormField>
+          </div>
+        </template>
         <div v-else-if="input?.kind === 'first'" class="p-4 flex flex-col gap-2 overflow-auto">
           <p v-if="takesModel" class="text-sm text-muted-foreground">
             Nothing comes before it: a run starts here with what it sends{{ shaped?.model ? `, in ${shaped.model}'s shape` : '' }}. Generate test data in that shape, or write your own.
@@ -358,11 +443,14 @@ const when = computed(() => execution.value ? new Date(execution.value.at).toLoc
               @update:model-value="v => emit('update:sample', String(v ?? ''))" />
           </FormField>
         </div>
-        <EmptyState v-else-if="current && current.items === null" icon="player-play" :title="`${current.label} hasn't been executed`"
+        <template v-else>
+        <div v-if="savesRecord" class="border-b px-3 py-2"><Segmented v-model="side" :items="sides" aria-label="Input is" /></div>
+        <EmptyState v-if="current && current.items === null" icon="player-play" :title="`${current.label} hasn't been executed`"
           description="Its output is this step's input. Executing this step executes it first.">
           <Button variant="outline" size="sm" :disabled="busy || readOnly" @click="emit('execute', current.id)"><Spinner v-if="running === current.id" /><Icon v-else name="player-play" />{{ `Execute ${current.label}` }}</Button>
         </EmptyState>
         <StepItems v-else-if="current" :items="current.items ?? []" :empty="`${current.label} sent nothing out of ${current.output}.`" />
+        </template>
       </section>
 
       <!-- Parameters and Settings -->

@@ -930,6 +930,12 @@ export interface PipelineNode {
 }
 /** What a trigger with a model sends (Trigger-Models-Plan step 3): test records put as it puts real ones; `sends` is the first. */
 export interface TriggerItemsResult { model: string | null; sends: Record<string, JsonValue> | null; items: Record<string, JsonValue>[]; note: string | null }
+/** A value a record holds, as a flow sets it: a property, or a relation's key (`Key`, of its `target`; a dataset's has its `values`). */
+export interface RecordField {
+  name: string; type: string; array: boolean; required: boolean; maxLength: number | null; description: string | null; target: string | null; values: string[] | null
+}
+/** A model, shape or file type as the record nodes lay it out, and sample items of it (a file type's: the file, with its fields). */
+export interface RecordShape { name: string; fileType: boolean; fields: RecordField[]; items: Record<string, JsonValue>[] }
 /** A node's output connected to another node. */
 export interface PipelineConnection { from: string; output: string; to: string }
 /** A pipeline as it's saved in .gears/pipelines/{name}.json. */
@@ -967,9 +973,9 @@ export interface NodeSettingField {
   name: string; type: 'text' | 'boolean' | 'choice' | 'number' | 'date' | 'json'; label: string; description: string | null; required: boolean
   /** What it picks, so the inspector offers a picker: a model, a shape, a property (of the model the `of` setting names), a data source, a file or an expression. */
   picks?: 'model' | 'shape' | 'modelOrShape' | 'property' | 'dataSource' | 'file' | 'expression' | 'sourceModels' | 'filters' | 'anyModel' | 'conversions' | 'mappings'
-    | 'assignments' | 'cases' | 'script' | 'pairs' | 'secret' | 'names' | 'template' | 'message' | 'pipeline' | 'code' | 'credential' | 'option' | 'storage' | 'fileType' | 'searchEngine' | 'fileSearch' | null
+    | 'assignments' | 'cases' | 'script' | 'pairs' | 'secret' | 'names' | 'template' | 'message' | 'pipeline' | 'code' | 'credential' | 'option' | 'storage' | 'fileType' | 'searchEngine' | 'fileSearch' | 'fields' | null
   of?: string | null
-  /** For a data source: the kinds it takes (`Csv,Xlsx`); any when unset. For a credential: the shapes' keys. */
+  /** For a data source: the kinds it takes (`Csv,Xlsx`); any when unset. For a credential: the shapes' keys. For any model: `Model`, `External`, `FileType`, `Shape`. */
   kinds?: string | null
   /** For an option: the connector's options source (`s3.buckets`). */
   source?: string | null
@@ -1116,6 +1122,8 @@ export interface NodeTypeInfo {
   connector?: string | null
   /** An installed connector's, which the server runs: workflows have it too. */
   onServer?: boolean
+  /** What replaced it: saved flows still run it, and it isn't offered. */
+  replacedBy?: string | null
 }
 export type NodeKind = 'Ai' | 'App' | 'Transform' | 'Flow' | 'Core' | 'HumanReview' | 'Trigger'
 /** A node package at the commit: its node types, and whether a Worker has been built with it to list them. */
@@ -2446,6 +2454,9 @@ export const api = {
   /** What a trigger with a model sends, and test data for it, from Development's models; nothing is saved. */
   triggerItems: (id: string, ask: { type: string; settings: Record<string, unknown>; count?: number; seed?: number; kind?: 'pipeline' | 'workflow' }) =>
     request<TriggerItemsResult>('POST', `/projects/${id}/automation/trigger-items`, ask),
+  /** A model, shape or file type as the record nodes lay it out, with sample items of it; nothing is saved. */
+  recordShape: (id: string, ask: { name: string; count?: number; seed?: number }) =>
+    request<RecordShape>('POST', `/projects/${id}/automation/record-shape`, ask),
   runWorkflow: (id: string, workflow: PipelineDefinition, values?: Record<string, unknown>) =>
     request<WorkflowRunInfo>('POST', `/projects/${id}/workflows/run`, { workflow, values }),
   /** Listens for a test call to a Web hook trigger, for the workflow as it's drawn; then how it goes, and stopping it. */

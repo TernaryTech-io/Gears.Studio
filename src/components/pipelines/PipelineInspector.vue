@@ -12,6 +12,7 @@ import { ExpressionError, hasExpression, read as readExpression } from '../pages
 import ConversionGrid, { type PropertyConverters } from './ConversionGrid.vue'
 import MappingGrid, { type MapEntry } from './MappingGrid.vue'
 import NamedRows from './NamedRows.vue'
+import RecordFields from './RecordFields.vue'
 import FileSearchField from './FileSearchField.vue'
 import FlowExpressionInput from './FlowExpressionInput.vue'
 import OptionPicker from './OptionPicker.vue'
@@ -60,8 +61,10 @@ function applyId() {
 // ---- Pickers: settings that pick a model, a shape, a property, a data source or a file ----
 /** A model stored in the Project Database, or a Database Data Source's (not a file's: those are read, not stored). */
 const isStored = (m: RecordModel) => !m.shape && !m.source
+/** What a setting's `kinds` calls a model, when it takes only some. */
+const kindOfModel = (m: RecordModel) => m.shape ? 'Shape' : m.source ? 'External' : m.fileType ? 'FileType' : 'Model'
 const modelsFor = (f: NodeSettingField) => (props.choices?.models ?? [])
-  .filter(m => m.name && (f.picks === 'anyModel' ? true : f.picks === 'model' ? isStored(m) : f.picks === 'shape' ? m.shape
+  .filter(m => m.name && (f.picks === 'anyModel' ? !f.kinds || f.kinds.split(',').includes(kindOfModel(m)) : f.picks === 'model' ? isStored(m) : f.picks === 'shape' ? m.shape
     : f.picks === 'fileType' ? m.fileType : isStored(m) || m.shape))
 const modelGroups = ['Models', 'External Data Sources', 'File Types', 'Shapes']
 const groupOf = (m: RecordModel) => m.shape ? 'Shapes' : m.source ? 'External Data Sources' : m.fileType ? 'File Types' : 'Models'
@@ -73,6 +76,8 @@ function pickItems(f: NodeSettingField) {
     const owner = f.of ? String(setting(f.of) ?? '') : ''
     const model = (props.choices?.models ?? []).find(m => m.name === owner)
     items = (model?.properties ?? []).map(p => ({ label: p.name, value: p.name, description: p.type }))
+    // A record's own key, where that's what's picked unless another is.
+    if (f.default === 'Id' && !items.some(i => i.value === 'Id')) items.unshift({ label: 'Id', value: 'Id', description: 'Its key' })
   } else if (f.picks === 'dataSource')
     items = sourcesFor(f).map(s => ({ label: s.name, value: s.name, icon: 'plug-connected', description: s.kind }))
   else if (f.picks === 'file')
@@ -86,7 +91,8 @@ function pickItems(f: NodeSettingField) {
         description: m.source ? m.source : undefined, group: groupOf(m) }))
   if (typeof current === 'string' && current && !items.some(i => i.value === current))
     items.unshift({ label: current, value: current, description: 'Not found', icon: 'alert-triangle' })
-  return [{ label: 'None', value: '' }, ...items]
+  // One that has a default always picks something.
+  return f.default ? items : [{ label: 'None', value: '' }, ...items]
 }
 /** The data sources a setting takes: of its kinds, when it names some. */
 const sourcesFor = (f: NodeSettingField) => {
@@ -233,6 +239,8 @@ function messageProblem(text: unknown): string | undefined {
   const open = text.lastIndexOf('{{')
   return open >= 0 && text.indexOf('}}', open) < 0 ? "It doesn't read: an expression isn't closed with }}." : undefined
 }
+/** An Update Record step: it sets only what's filled in, so nothing is required. */
+const updatesOnly = computed(() => props.node?.type.toLowerCase() === 'updaterecord')
 const isFixed = (f: NodeSettingField) => !!f.fixed && setting(f.fixed) === true
 /** A text's Fixed / Expression switch: Fixed is used as it's typed, so its {{ }} isn't read or worked out. */
 const textModes = [{ label: 'Fixed', value: 'fixed' }, { label: 'Expression', value: 'expression' }]
@@ -412,6 +420,7 @@ function moveStage(index: number, by: number) {
       </div>
       <p v-if="info?.description && section === 'all'" class="text-sm text-muted-foreground">{{ info.description }}</p>
       <Alert variant="warning" v-if="shows('parameters') && !info && nodeTypes.length && !nodeIssues.some(i => i.code === 'node-type')"><Icon name="alert-triangle" /><AlertTitle>{{ `The Worker has no node type ${node.type}.` }}</AlertTitle><AlertDescription>It may have been renamed or removed from the code, or not built yet.</AlertDescription></Alert>
+      <Alert v-if="shows('parameters') && info?.replacedBy" variant="info" data-testid="replaced-node"><Icon name="info-circle" /><AlertTitle>{{ `${info.name} is replaced by ${info.replacedBy}.` }}</AlertTitle><AlertDescription>This step still runs as it did. Use the new ones in new steps.</AlertDescription></Alert>
       <Alert v-for="(issue, i) in shows('parameters') ? nodeIssues : []" :key="i" :color="issue.severity === 'Error' ? 'error' : 'warning'"><Icon name="info-circle" /><AlertTitle>{{ issue.message }}</AlertTitle></Alert>
 
       <template v-if="shows('settings')">
@@ -524,6 +533,10 @@ function moveStage(index: number, by: number) {
               :converters="choices?.converters ?? []" :read-only="readOnly"
               :model-value="listOf<MapEntry>(f)" @update:model-value="v => setSetting(f.name, v.length ? v : undefined)" />
           </FormField>
+          <FormField v-else-if="f.picks === 'fields'" :label="f.label">
+            <RecordFields :key="node.id" :project-id="projectId" :into="f.of ? String(setting(f.of) ?? '') : ''" :updates="updatesOnly" :sample="sample" :read-only="readOnly"
+              :model-value="listOf<{ name: string; value: string | null }>(f)" @update:model-value="v => setSetting(f.name, v.length ? v : undefined)" />
+          </FormField>
           <FormField v-else-if="f.picks === 'filters'" :label="f.label" :description="f.description ?? undefined">
             <p v-if="!filterModels(f).length" class="text-sm text-muted-foreground">Pick the tables first.</p>
             <div v-for="model in filterModels(f)" :key="model" class="border rounded-md p-2 mb-2">
@@ -555,8 +568,8 @@ function moveStage(index: number, by: number) {
             <Alert variant="info" v-if="f.picks === 'dataSource' && !sourcesFor(f).length" class="mb-2"><Icon name="info-circle" /><AlertTitle>{{ `There's no ${kindsText(f)} data source yet.` }}</AlertTitle><AlertAction class="flex items-center gap-1">
                 <Button v-if="sourcesLink" as-child variant="outline" size="sm"><RouterLink :to="sourcesLink"><Icon name="plug-connected" />Set one up</RouterLink></Button>
               </AlertAction></Alert>
-            <SelectMenu :model-value="(setting(f.name) as string | undefined) ?? ''" :items="pickItems(f)" :disabled="readOnly" :aria-label="f.label"
-              @update:model-value="v => setSetting(f.name, v || undefined)" />
+            <SelectMenu :model-value="((setting(f.name) ?? f.default) as string | undefined) ?? ''" :items="pickItems(f)" :disabled="readOnly" :aria-label="f.label"
+              @update:model-value="v => setSetting(f.name, v === f.default ? undefined : v || undefined)" />
           </FormField>
           <FormField v-else :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="jsonError[f.name]" v-slot="{ attrs }">
             <NumberInput v-if="f.type === 'number'" :model-value="typeof setting(f.name) === 'number' ? setting(f.name) as number : typeof f.default === 'number' ? f.default : null" :disabled="readOnly"

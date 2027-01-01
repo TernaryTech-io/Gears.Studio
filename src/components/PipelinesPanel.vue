@@ -104,8 +104,8 @@ const readOnly = computed(() => !props.canEdit || !isDevelopment.value)
 const environment = computed(() => environmentName(session.environment))
 // A workflow runs on the server, which has Gears' own node types and the installed connectors'.
 const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || ((t.standard || t.onServer) && !t.workerOnly)))
-/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond). One already there still shows what it is. */
-const offeredTypes = computed(() => nodeTypes.value.filter(t => isWorkflow.value || t.usage !== 'Workflow'))
+/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond); nor what's been replaced (Import). One already there still shows what it is. */
+const offeredTypes = computed(() => nodeTypes.value.filter(t => (isWorkflow.value || t.usage !== 'Workflow') && !t.replacedBy))
 const dirty = computed(() => !!pipeline.value && (savedName.value === null || JSON.stringify(pipeline.value) !== JSON.stringify(loaded.value)))
 
 // Ask AI (AI-Studio-Plan step 4): for workflows, in Development, a chat that works on them. It
@@ -547,10 +547,16 @@ function sampleStates(id: string): StepState[] {
   return (Array.isArray(parsed) ? parsed : [parsed]).map(values => ({ values }))
 }
 /**
- * A node's input: its sample values for a first step, else what its connections brought (null until
- * they've all been executed); with `from`, only that connection's.
+ * What a step is executed over: one connection's items; `sample`, its own sample data (a record node's,
+ * which has some whatever comes before it); everything that comes in when unset.
  */
-function inputsOf(id: string, from?: { id: string; output: string }): StepState[] | null {
+type InputFrom = { id: string; output: string } | 'sample'
+/**
+ * A node's input: its sample values for a first step, else what its connections brought (null until
+ * they've all been executed); with `from`, only that connection's, or its sample data.
+ */
+function inputsOf(id: string, from?: InputFrom): StepState[] | null {
+  if (from === 'sample') return sampleStates(id)
   const parents = parentsOf(id).filter(c => !from || (c.from === from.id && c.output === from.output))
   if (!parents.length) return sampleStates(id)
   const items = parents.map(itemsFrom)
@@ -565,11 +571,11 @@ const modalInput = computed<StepInput | null>(() => {
     : { kind: 'first' }
 })
 /** Executes a node on the server over its input, executing the steps before it first when they haven't been. */
-async function execute(id: string, depth = 0, from?: { id: string; output: string }) {
+async function execute(id: string, depth = 0, from?: InputFrom) {
   if (!pipeline.value || depth > 25) return
   let inputs = inputsOf(id, from)
   if (inputs === null) {
-    for (const c of parentsOf(id).filter(c => !from || c.from === from.id))
+    for (const c of parentsOf(id).filter(c => !from || from === 'sample' || c.from === from.id))
       if (!executions.value[c.from]) await execute(c.from, depth + 1)
     inputs = inputsOf(id, from)
     if (inputs === null) return // one before it couldn't be executed
@@ -639,7 +645,8 @@ const runExample = computed(() => {
 // The Run dialog starts from a trigger's test data (its first item), when there's no value typed yet.
 watch(runOpen, open => {
   if (!open || runValues.value.trim()) return
-  const data = pipeline.value?.nodes.map(n => n.testData).find(d => d != null)
+  // A step further on can have its own (a record node's sample): a run doesn't start there.
+  const data = pipeline.value?.nodes.filter(n => !parentsOf(n.id).length).map(n => n.testData).find(d => d != null)
   const first = Array.isArray(data) ? data[0] : data
   if (first) runValues.value = JSON.stringify(first, null, 2)
 })
