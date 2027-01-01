@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@tabler/icons-vue": "3.60.0",
-    "@ternarytech-io/gears-ui": "1.0.8",
+    "@ternarytech-io/gears-ui": "1.0.9",
     "@vueuse/core": "15.1.0",
     "@xyflow/vue": "2.1.0",
     "docx-preview": "0.4.1",

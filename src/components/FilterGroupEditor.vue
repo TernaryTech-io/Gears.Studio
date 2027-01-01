@@ -2,13 +2,14 @@
 // One group of the filter builder: its conditions and nested groups, matching all or any of them.
 // Each condition is one line: field, comparison, value; a value still to fill in is marked
 // required. A value can be a placeholder (fx): {{ user.email }}, {{ addDays(today, -30) }}, worked
-// out on the server for whoever reads the query, each time (Page-Records-Plan step 4). Edits the
+// out on the server for whoever reads the query, each time (Page-Records-Plan step 4); in a node's
+// (`onItem`), it's worked out on the item, and a value still to fill in stops the step. Edits the
 // group in place.
 import type { FieldType, FilterCondition, FilterGroup, FilterOperator, QueryField } from '../api'
 import { needsValue } from '../filters'
 import { Button, Icon, Input, InputTags, SelectMenu, Toggle } from '@ternarytech-io/gears-ui'
 
-const props = withDefaults(defineProps<{ group: FilterGroup; fields: QueryField[]; depth?: number }>(), { depth: 0 })
+const props = withDefaults(defineProps<{ group: FilterGroup; fields: QueryField[]; depth?: number; onItem?: boolean }>(), { depth: 0, onItem: false })
 const emit = defineEmits<{ remove: [] }>()
 
 const MaxDepth = 3
@@ -38,6 +39,7 @@ const isPlaceholder = (value: string | null | undefined) => !!value?.includes('{
 /** fx: the value becomes a placeholder (a date's starts as today, others as the reader's email), or back to a value. */
 function togglePlaceholder(c: FilterCondition) {
   if (isPlaceholder(c.value)) c.value = ''
+  else if (props.onItem) c.value = ['Date', 'DateTime'].includes(field(c.field)?.type ?? '') ? '{{ addDays(today, -30) }}' : '{{ }}'
   else c.value = ['Date', 'DateTime'].includes(field(c.field)?.type ?? '') ? '{{ today }}' : '{{ user.email }}'
 }
 function placeholder(type: FieldType | undefined) {
@@ -92,21 +94,22 @@ function setBetween(c: FilterCondition, index: number, value: string) {
     </div>
 
     <template v-for="(child, index) in group.children" :key="index">
-      <FilterGroupEditor v-if="child.kind === 'group'" :group="child" :fields="fields" :depth="depth + 1" @remove="removeAt(index)" />
+      <FilterGroupEditor v-if="child.kind === 'group'" :group="child" :fields="fields" :depth="depth + 1" :on-item="onItem" @remove="removeAt(index)" />
       <div v-else class="condition">
         <SelectMenu :model-value="child.field" :items="fields.map(f => ({ label: f.name, value: f.name, group: f.group }))" aria-label="Field"
           @update:model-value="setField(child, String($event))" size="sm" />
         <SelectMenu :model-value="child.operator" :items="operators(child)" aria-label="Comparison"
           @update:model-value="setOperator(child, $event as FilterOperator)" size="sm" />
-        <div :class="['value', { missing: needsValue(child) }]" :title="needsValue(child) ? 'Needs a value: left out of the query until it has one' : undefined">
+        <div :class="['value', { missing: needsValue(child) }]" :title="needsValue(child) ? onItem ? 'Needs a value: the step stops until it has one' : 'Needs a value: left out of the query until it has one' : undefined">
         <template v-if="kind(child) === 'one'">
           <SelectMenu v-if="field(child.field)?.type === 'Boolean'" :model-value="child.value ?? 'true'" :items="['true', 'false']"
             aria-label="Value" @update:model-value="child.value = String($event)" size="sm" />
           <div v-else class="flex items-center gap-1">
-            <Input :model-value="child.value ?? ''" :type="inputType(field(child.field)?.type, child.value)" :placeholder="placeholder(field(child.field)?.type)" class="flex-1 h-8" :class="{ 'font-mono': isPlaceholder(child.value) }" aria-label="Value" @update:model-value="child.value = String($event)" />
+            <!-- A new box when its type changes: a date's would drop an expression put in it before it's a text one. -->
+            <Input :key="inputType(field(child.field)?.type, child.value)" :model-value="child.value ?? ''" :type="inputType(field(child.field)?.type, child.value)" :placeholder="placeholder(field(child.field)?.type)" class="flex-1 h-8" :class="{ 'font-mono': isPlaceholder(child.value) }" aria-label="Value" @update:model-value="child.value = String($event)" />
             <Toggle size="sm" class="shrink-0 font-mono" :model-value="isPlaceholder(child.value)"
-              :title="isPlaceholder(child.value) ? 'Back to a value' : 'A placeholder, worked out for whoever reads it: {{ user.email }}, {{ addDays(today, -30) }}'"
-              aria-label="Placeholder" @update:model-value="togglePlaceholder(child)">fx</Toggle>
+              :title="isPlaceholder(child.value) ? 'Back to a value' : onItem ? 'An expression, worked out on the item: {{ since }}, {{ addDays(today, -30) }}' : 'A placeholder, worked out for whoever reads it: {{ user.email }}, {{ addDays(today, -30) }}'"
+              :aria-label="onItem ? 'Expression' : 'Placeholder'" @update:model-value="togglePlaceholder(child)">fx</Toggle>
           </div>
         </template>
         <span v-else-if="kind(child) === 'none'" />
