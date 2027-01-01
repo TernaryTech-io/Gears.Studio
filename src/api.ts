@@ -972,7 +972,7 @@ export interface SettingCondition { setting: string; values: string[]; and?: Set
 export interface NodeSettingField {
   name: string; type: 'text' | 'boolean' | 'choice' | 'number' | 'date' | 'json'; label: string; description: string | null; required: boolean
   /** What it picks, so the inspector offers a picker: a model, a shape, a property (of the model the `of` setting names), a data source, a file or an expression. */
-  picks?: 'model' | 'shape' | 'modelOrShape' | 'property' | 'dataSource' | 'file' | 'expression' | 'sourceModels' | 'filters' | 'anyModel' | 'conversions' | 'mappings'
+  picks?: 'model' | 'shape' | 'modelOrShape' | 'property' | 'dataSource' | 'file' | 'expression' | 'sourceModels' | 'filters' | 'filter' | 'anyModel' | 'conversions' | 'mappings'
     | 'assignments' | 'cases' | 'script' | 'pairs' | 'secret' | 'names' | 'template' | 'message' | 'pipeline' | 'code' | 'credential' | 'option' | 'storage' | 'fileType' | 'searchEngine' | 'fileSearch' | 'fields' | null
   of?: string | null
   /** For a data source: the kinds it takes (`Csv,Xlsx`); any when unset. For a credential: the shapes' keys. For any model: `Model`, `External`, `FileType`, `Shape`. */

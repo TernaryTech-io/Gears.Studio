@@ -137,8 +137,14 @@ function pickOne(f: NodeSettingField, value: string | undefined) {
   if (f.picks !== 'dataSource') return
   for (const one of fields.value.filter(x => picksOneModel(x) && x.of === f.name)) {
     const models = sourceModelsFor(one)
-    if (!pickedSourceModel(one)) setSetting(one.name, models.length === 1 ? models[0]!.name : undefined)
+    if (!pickedSourceModel(one)) pickSourceModel(one, models.length === 1 ? models[0]!.name : undefined)
   }
+}
+/** Sets the one model; a filter on the one before goes, as its fields aren't this one's. */
+function pickSourceModel(f: NodeSettingField, value: string | undefined) {
+  if (String(setting(f.name) ?? '') !== (value ?? ''))
+    for (const filter of fields.value.filter(x => x.picks === 'filter' && x.of === f.name)) setSetting(filter.name, undefined)
+  setSetting(f.name, value)
 }
 // ---- Expressions and choices ----
 /** Why an expression setting doesn't read (the Studio's reader, the same language as the Worker's); undefined when it does. */
@@ -182,10 +188,13 @@ async function loadSchema(source: string) {
     schemas.value[source] = (await api.querySchema(props.projectId, 'development', source)).sources
   } catch { /* not connected in Development: the filters can't be edited here */ }
 }
+/** The one model a filter is on, and the filter. */
+const filteredModel = (f: NodeSettingField) => f.of ? String(setting(f.of) ?? '') : ''
+const oneFilter = (f: NodeSettingField) => setting(f.name) as FilterGroup | undefined
 function filterFields(f: NodeSettingField, model: string) {
   const source = filtersSource(f)
   void loadSchema(source)
-  return schemas.value[source]?.find(s => s.name === model)?.fields ?? []
+  return schemas.value[source]?.find(s => s.name.toLowerCase() === model.toLowerCase())?.fields ?? []
 }
 function filtersOf(f: NodeSettingField): Record<string, FilterGroup> {
   const value = setting(f.name)
@@ -579,11 +588,25 @@ function moveStage(index: number, by: number) {
               </template>
             </div>
           </FormField>
+          <FormField v-else-if="f.picks === 'filter'" :label="f.label" :description="f.description ?? undefined">
+            <p v-if="!filteredModel(f)" class="text-sm text-muted-foreground">Pick the model first.</p>
+            <div v-else class="border rounded-md p-2" data-testid="row-filter">
+              <div class="flex items-center gap-2">
+                <span class="text-sm text-muted-foreground">{{ oneFilter(f)?.children?.length ? 'Rows that match' : 'Every row' }}</span>
+                <Button v-if="!oneFilter(f) && !readOnly" variant="ghost" size="sm" class="ms-auto" @click="setSetting(f.name, { kind: 'group', logic: 'And', children: [] })"><Icon name="filter" />Filter</Button>
+                <Button v-else-if="oneFilter(f) && !readOnly" variant="ghost" size="icon-sm" class="ms-auto" aria-label="Remove the filter" @click="setSetting(f.name, undefined)"><Icon name="x" /></Button>
+              </div>
+              <template v-if="oneFilter(f)">
+                <p v-if="!filterFields(f, filteredModel(f)).length" class="text-sm text-muted-foreground">Its fields couldn't be read, so the filter can't be edited here now.</p>
+                <FilterGroupEditor v-else :group="oneFilter(f)!" :fields="filterFields(f, filteredModel(f))" on-item />
+              </template>
+            </div>
+          </FormField>
           <FormField v-else-if="picksOneModel(f)" :label="f.label" :description="f.description ?? undefined" :required="f.required">
             <p v-if="!sourceModelsFor(f).length && !setting(f.name)" class="text-sm text-muted-foreground">{{ f.of && setting(f.of) ? 'It has no models yet.' : 'Pick the data source first.' }}</p>
             <template v-else>
               <SelectMenu :model-value="pickedSourceModel(f)?.name ?? (setting(f.name) as string | undefined) ?? ''" :items="sourceModelItems(f)" :disabled="readOnly" :aria-label="f.label"
-                @update:model-value="v => setSetting(f.name, v || undefined)" />
+                @update:model-value="v => pickSourceModel(f, (v as string) || undefined)" />
               <p v-if="pickedSourceModel(f)" class="mt-1 text-sm text-muted-foreground" data-testid="stored-in">
                 <template v-if="pickedSourceModel(f)!.projectModel">Its rows are stored in <code>{{ pickedSourceModel(f)!.projectModel }}</code> first.</template>
                 <template v-else>Its rows aren't stored. <RouterLink v-if="modelLink(pickedSourceModel(f)!)" :to="modelLink(pickedSourceModel(f)!)!" class="link">Add it to the Project Database</RouterLink> to store them.</template>

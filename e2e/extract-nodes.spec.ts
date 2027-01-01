@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { choose, optionsOf } from './select'
 
 // The Extract nodes: Extract Table reads one model of any kind of data source, in batches, all its
-// rows or up to a number; Analyze's From takes {{ }}. They're for pipelines only, and Execute step
+// rows or up to a number, or those a filter matches; Analyze's From takes {{ }}. They're for pipelines only, and Execute step
 // still runs them. A small fake Gears server answers here.
 
 const at = '2027-01-01T10:00:00Z'
@@ -16,7 +16,7 @@ const nodeTypes = [
   node('ManualTrigger', 'Manual', 'Trigger', []),
   node('ExtractTable', 'Extract Table', 'Core', [
     field('source', 'Data source', { picks: 'dataSource', required: true }), field('model', 'Model', { picks: 'sourceModels', of: 'source', required: true }),
-    field('file', 'File', { picks: 'file', of: 'source' }), field('batchSize', 'Batch size', { type: 'number', default: 1000 }),
+    field('file', 'File', { picks: 'file', of: 'source' }), { ...field('filter', 'Filter', { picks: 'filter', of: 'model' }), type: 'json' }, field('batchSize', 'Batch size', { type: 'number', default: 1000 }),
     field('readAllRows', 'Read all rows', { type: 'boolean', default: true }),
     field('maxRows', 'Max rows', { type: 'number', default: 1000, when: { setting: 'readAllRows', values: ['false'] } })
   ], { ...pipelineOnly, outputs: ['Success', 'Failure', 'Records'] }),
@@ -75,6 +75,13 @@ async function serve(page: Page) {
     }
     if (path.endsWith('/check')) return json(route, [])
     if (path === '/api/projects/p1/converters') return json(route, { commit: 'abc', converters: [], uses: [] })
+    if (path === '/api/projects/p1/query/schema') {
+      const at = (name: string, type: string, operators: string[]) => ({ name, type, nullable: true, operators })
+      const source = new URL(request.url()).searchParams.get('dataSource')
+      return json(route, { provider: null, dialect: 'Memory', language: '', canWrite: false, canRaw: false, datasets: [], sources: [
+        { name: source === 'CRM' ? 'Deal' : 'CustomerRow', relations: [], fields: [at('Name', 'Text', ['Equals', 'Contains', 'In']), at('Since', 'Date', ['Equals', 'GreaterThan', 'Between'])] }
+      ] })
+    }
     if (path === '/api/projects/p1/environments/development/storages') return json(route, { commit: 'abc', kinds: [], storages: [] })
     if (path.startsWith('/api/projects/p1/automation-groups/')) return json(route, { groups: [] })
     return json(route, request.method() === 'GET' ? [] : {})
@@ -141,6 +148,41 @@ test('Extract Table reads one model of any data source, in batches, all rows or 
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => saved.length).toBe(1)
   expect(saved[0].nodes.find(n => n.id === 'read')!.settings).toEqual({ source: 'CRM', model: 'Deal', readAllRows: false })
+})
+
+test('Extract Table filters the rows it reads, with values worked out on the item', async ({ page }) => {
+  const { saved } = await serve(page)
+  await open(page, 'pipelines')
+  const dialog = await openNode(page, 'Read customers')
+  await expect(dialog.getByText('Pick the model first.')).toBeVisible()
+  await choose(dialog.getByRole('combobox', { name: 'Data source' }), 'Customer List')
+  const filter = dialog.getByTestId('row-filter')
+  await expect(filter).toContainText('Every row')
+  await filter.getByRole('button', { name: 'Filter', exact: true }).click()
+  await filter.getByRole('button', { name: 'Condition' }).click()
+  await expect(filter).toContainText('Rows that match')
+  await choose(filter.getByRole('combobox').nth(1), 'Since')
+
+  // A value is a date, or an expression on the item; a date starts from one that reads.
+  await filter.getByRole('button', { name: 'Expression' }).click()
+  const expression = filter.getByRole('textbox', { name: 'Value' })
+  await expect(expression).toHaveValue('{{ addDays(today, -30) }}')
+  await expression.fill('{{ since }}')
+  await page.screenshot({ path: test.info().outputPath('extract-filter.png'), animations: 'disabled' })
+
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved[0].nodes.find(n => n.id === 'read')!.settings).toMatchObject({
+    source: 'Customer List', model: 'CustomerRow', filter: { kind: 'group', logic: 'And', children: [{ kind: 'condition', field: 'Since', value: '{{ since }}' }] }
+  })
+
+  // Another source's model hasn't those fields, so the filter goes with the old one.
+  const again = await openNode(page, 'Read customers')
+  await choose(again.getByRole('combobox', { name: 'Data source' }), 'CRM')
+  await expect(again.getByText('Pick the model first.')).toBeVisible()
+  await choose(again.getByRole('combobox', { name: 'Model', exact: true }), 'Deal')
+  await expect(again.getByTestId('row-filter')).toContainText('Every row')
 })
 
 test("Analyze's From takes an expression, and a path saved before still reads", async ({ page }) => {
