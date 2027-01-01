@@ -97,11 +97,13 @@ function pickItems(f: NodeSettingField) {
 /** The data sources a setting takes: of its kinds, when it names some. */
 const sourcesFor = (f: NodeSettingField) => {
   const kinds = (f.kinds ?? '').split(',').map(k => k.trim()).filter(Boolean)
-  // An API Data Source is an External API step's; a real database behind an API (Supabase's) is an External Database step's too.
+  // With no kinds, every one (Extract Table). An API Data Source is an External API step's; a real database behind an API (Supabase's) is an External Database step's too.
   return (props.choices?.dataSources ?? []).filter(s => !kinds.length || kinds.includes(s.kind) || (!!s.api && kinds.includes('Api')))
 }
 /** The kinds a data source setting takes, in words: "CSV or XLSX". */
 const kindsText = (f: NodeSettingField) => (f.kinds ?? '').split(',').map(k => k.trim().toUpperCase()).filter(Boolean).join(' or ') || 'any'
+/** What's missing when a data source setting has none to pick. */
+const noSources = (f: NodeSettingField) => f.kinds ? `There's no ${kindsText(f)} data source yet.` : "There's no data source yet."
 /** A data source's models (for a setting picking some of them), with where each one's records are stored. */
 function sourceModelsFor(f: NodeSettingField) {
   const source = f.of ? String(setting(f.of) ?? '') : ''
@@ -117,6 +119,26 @@ function pickModel(f: NodeSettingField, name: string, on: boolean) {
   const order = sourceModelsFor(f).map(m => m.name)
   const next = on ? [...picked, name].sort((a, b) => order.indexOf(a) - order.indexOf(b)) : picked
   setSetting(f.name, next.length ? next : undefined)
+}
+/** Whether a setting picks one of a data source's models (Extract Table's Model) rather than some of them. */
+const picksOneModel = (f: NodeSettingField) => f.picks === 'sourceModels' && f.type !== 'json'
+/** One data source model's picker; a value it has that's gone stays listed (as missing), so it isn't lost unseen. */
+function sourceModelItems(f: NodeSettingField) {
+  const current = setting(f.name)
+  const items: { label: string; value: string; icon?: string; description?: string }[] = sourceModelsFor(f).map(m => ({ label: m.name, value: m.name, icon: 'table' }))
+  if (typeof current === 'string' && current && !items.some(i => i.value.toLowerCase() === current.toLowerCase()))
+    items.unshift({ label: current, value: current, description: 'Not found', icon: 'alert-triangle' })
+  return [{ label: 'Pick a model', value: '' }, ...items]
+}
+const pickedSourceModel = (f: NodeSettingField) => sourceModelsFor(f).find(m => m.name.toLowerCase() === String(setting(f.name) ?? '').toLowerCase())
+/** Sets a picker's value; another data source's model replaces the one picked: its only one, or none until it's picked. */
+function pickOne(f: NodeSettingField, value: string | undefined) {
+  setSetting(f.name, value)
+  if (f.picks !== 'dataSource') return
+  for (const one of fields.value.filter(x => picksOneModel(x) && x.of === f.name)) {
+    const models = sourceModelsFor(one)
+    if (!pickedSourceModel(one)) setSetting(one.name, models.length === 1 ? models[0]!.name : undefined)
+  }
 }
 // ---- Expressions and choices ----
 /** Why an expression setting doesn't read (the Studio's reader, the same language as the Worker's); undefined when it does. */
@@ -193,6 +215,11 @@ const fields = computed(() => info.value?.settings ?? [])
  * values (any set value when it names none). Import's Key shows with Find by, which shows for Update and Upsert.
  */
 function showsField(f: NodeSettingField): boolean {
+  // A data source's file is asked for only when it's read from one: a database or an API has none.
+  if (f.picks === 'file' && f.of) {
+    const kind = props.choices?.dataSources.find(s => s.name === setting(f.of!))?.kind
+    if ((!kind || kind === 'Database') && !setting(f.name)) return false
+  }
   // Whether a text is Fixed is the switch above that text.
   return !fields.value.some(x => x.fixed?.toLowerCase() === f.name.toLowerCase()) && fieldShows(fields.value, f, name => setting(name))
 }
@@ -454,7 +481,7 @@ function moveStage(index: number, by: number) {
             <span v-if="setIn(f.heads)" class="text-sm font-normal text-muted-foreground">{{ setIn(f.heads) }} set</span>
           </button>
           <label v-else-if="f.type === 'boolean'" class="flex items-start gap-2"><Switch class="mt-0.5" :model-value="(setting(f.name) ?? f.default) === true" :disabled="readOnly"
-            @update:model-value="v => setSetting(f.name, v || undefined)" /><span>{{ f.label }}<span class="block text-sm text-muted-foreground">{{ f.description ?? undefined }}</span></span></label>
+            @update:model-value="v => setSetting(f.name, v === (f.default === true) ? undefined : v)" /><span>{{ f.label }}<span class="block text-sm text-muted-foreground">{{ f.description ?? undefined }}</span></span></label>
           <FormField v-else-if="f.picks === 'expression'" :label="f.label" :required="f.required" :error="expressionProblem(setting(f.name))"
             :description="[f.description, 'Worked out for each item, by its values\' names: {{ Amount > 0 }}'].filter(Boolean).join(' ')">
             <FlowExpressionInput :sample="sample" :model-value="(setting(f.name) as string | undefined) ?? ''" :disabled="readOnly" :aria-label="f.label"
@@ -552,6 +579,17 @@ function moveStage(index: number, by: number) {
               </template>
             </div>
           </FormField>
+          <FormField v-else-if="picksOneModel(f)" :label="f.label" :description="f.description ?? undefined" :required="f.required">
+            <p v-if="!sourceModelsFor(f).length && !setting(f.name)" class="text-sm text-muted-foreground">{{ f.of && setting(f.of) ? 'It has no models yet.' : 'Pick the data source first.' }}</p>
+            <template v-else>
+              <SelectMenu :model-value="pickedSourceModel(f)?.name ?? (setting(f.name) as string | undefined) ?? ''" :items="sourceModelItems(f)" :disabled="readOnly" :aria-label="f.label"
+                @update:model-value="v => setSetting(f.name, v || undefined)" />
+              <p v-if="pickedSourceModel(f)" class="mt-1 text-sm text-muted-foreground" data-testid="stored-in">
+                <template v-if="pickedSourceModel(f)!.projectModel">Its rows are stored in <code>{{ pickedSourceModel(f)!.projectModel }}</code> first.</template>
+                <template v-else>Its rows aren't stored. <RouterLink v-if="modelLink(pickedSourceModel(f)!)" :to="modelLink(pickedSourceModel(f)!)!" class="link">Add it to the Project Database</RouterLink> to store them.</template>
+              </p>
+            </template>
+          </FormField>
           <FormField v-else-if="f.picks === 'sourceModels'" :label="f.label" :description="f.description ?? undefined" :required="f.required">
             <p v-if="!sourceModelsFor(f).length" class="text-sm text-muted-foreground">{{ f.of && setting(f.of) ? 'It has no models yet.' : 'Pick the data source first.' }}</p>
             <div v-for="m in sourceModelsFor(f)" :key="m.name" class="flex items-start gap-2 mb-1">
@@ -565,11 +603,11 @@ function moveStage(index: number, by: number) {
             </div>
           </FormField>
           <FormField v-else-if="f.picks" :label="f.label" :description="f.description ?? pickHint(f)" :required="f.required">
-            <Alert variant="info" v-if="f.picks === 'dataSource' && !sourcesFor(f).length" class="mb-2"><Icon name="info-circle" /><AlertTitle>{{ `There's no ${kindsText(f)} data source yet.` }}</AlertTitle><AlertAction class="flex items-center gap-1">
+            <Alert variant="info" v-if="f.picks === 'dataSource' && !sourcesFor(f).length" class="mb-2"><Icon name="info-circle" /><AlertTitle>{{ noSources(f) }}</AlertTitle><AlertAction class="flex items-center gap-1">
                 <Button v-if="sourcesLink" as-child variant="outline" size="sm"><RouterLink :to="sourcesLink"><Icon name="plug-connected" />Set one up</RouterLink></Button>
               </AlertAction></Alert>
             <SelectMenu :model-value="((setting(f.name) ?? f.default) as string | undefined) ?? ''" :items="pickItems(f)" :disabled="readOnly" :aria-label="f.label"
-              @update:model-value="v => setSetting(f.name, v === f.default ? undefined : v || undefined)" />
+              @update:model-value="v => pickOne(f, v === f.default ? undefined : (v as string) || undefined)" />
           </FormField>
           <FormField v-else :label="f.label" :description="f.description ?? undefined" :required="f.required" :error="jsonError[f.name]" v-slot="{ attrs }">
             <NumberInput v-if="f.type === 'number'" :model-value="typeof setting(f.name) === 'number' ? setting(f.name) as number : typeof f.default === 'number' ? f.default : null" :disabled="readOnly"

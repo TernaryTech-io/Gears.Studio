@@ -104,8 +104,8 @@ const readOnly = computed(() => !props.canEdit || !isDevelopment.value)
 const environment = computed(() => environmentName(session.environment))
 // A workflow runs on the server, which has Gears' own node types and the installed connectors'.
 const nodeTypes = computed(() => (catalog.value?.nodeTypes ?? []).filter(t => !isWorkflow.value || ((t.standard || t.onServer) && !t.workerOnly)))
-/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond); nor what's been replaced (Import). One already there still shows what it is. */
-const offeredTypes = computed(() => nodeTypes.value.filter(t => (isWorkflow.value || t.usage !== 'Workflow') && !t.replacedBy))
+/** What the node list offers: in a pipeline, not what only workflows run (a web hook, Respond), and in a workflow, not what's for pipelines (Extract Table); nor what's been replaced (Import). One already there still shows what it is. */
+const offeredTypes = computed(() => nodeTypes.value.filter(t => t.usage !== (isWorkflow.value ? 'Pipeline' : 'Workflow') && !t.replacedBy))
 const dirty = computed(() => !!pipeline.value && (savedName.value === null || JSON.stringify(pipeline.value) !== JSON.stringify(loaded.value)))
 
 // Ask AI (AI-Studio-Plan step 4): for workflows, in Development, a chat that works on them. It

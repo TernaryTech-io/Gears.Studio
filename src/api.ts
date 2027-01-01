@@ -1114,9 +1114,9 @@ export interface NodeTypeInfo {
   sends?: Record<string, JsonValue> | null
   /** The node package it's from. */
   package?: string | null
-  /** It runs only in the Worker (the Code node): not in workflows, nor with Execute step. */
+  /** It runs only in the Worker (the Code node): not in workflows, nor with Execute step. An Extract node is for pipelines only (`usage`) and isn't this. */
   workerOnly?: boolean
-  /** Where it's of use: a trigger only workflows have isn't offered in pipelines. */
+  /** Where it's of use: a trigger only workflows have isn't offered in pipelines, nor an Extract node in workflows. */
   usage?: 'Any' | 'Pipeline' | 'Workflow'
   /** The key of the connector it's part of. */
   connector?: string | null
